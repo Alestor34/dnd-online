@@ -5,6 +5,8 @@ import { useRoom } from '../lib/roomStore';
 import { listMembers, createInvitation, listInvitations, type CampaignMember, type Invitation } from '../lib/campaigns';
 import ChatPanel from '../components/ChatPanel';
 import CharactersTab from '../components/CharactersTab';
+import VoiceBar from '../components/VoiceBar';
+import { getVoiceManager } from '../lib/voice';
 
 export default function CampaignPage() {
   const { id } = useParams<{ id: string }>();
@@ -33,6 +35,16 @@ export default function CampaignPage() {
 
   // Reflect live presence into member rows.
   const onlineIds = new Set([...presence.entries()].filter(([, p]) => p.online).map(([uid]) => uid));
+
+  // Voice mesh follows presence: connect/disconnect peers as people come and go.
+  const myName = myUserId ? (presence.get(myUserId)?.name ?? session?.user.email?.split('@')[0] ?? 'Adventurer') : '';
+  const voiceManager = myUserId ? getVoiceManager(myUserId, myName) : null;
+  useEffect(() => {
+    if (!voiceManager?.running) return;
+    voiceManager.handlePresence(
+      [...presence.values()].filter((p) => p.online).map(({ userId, name }) => ({ userId, name })),
+    );
+  }, [voiceManager, presence]);
 
   async function handleInvite() {
     if (!session) return;
@@ -104,6 +116,7 @@ export default function CampaignPage() {
 
         {/* Main: tabbed workspace (tabletop view arrives in Phase 7) */}
         <main className="flex-1 min-w-0 flex flex-col">
+          {myUserId && <VoiceBar myId={myUserId} myName={myName} />}
           <div className="flex border-b border-gold/20 bg-wood/60">
             {(['chat', 'characters'] as const).map((t) => (
               <button

@@ -34,10 +34,13 @@ interface RoomState {
   presence: Map<string, PresenceUser>;
   gameState: Record<string, unknown>;
   socket: GameSocket | null;
+  voiceListener: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null;
   connect: (campaignId: string) => Promise<void>;
   disconnect: () => void;
   sendChat: (text: string, to?: string | null) => void;
   sendRoll: (expression: string) => void;
+  sendVoiceSignal: (to: string | null, data: unknown) => void;
+  setVoiceListener: (fn: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null) => void;
   addSystem: (text: string) => void;
 }
 
@@ -73,6 +76,7 @@ export const useRoom = create<RoomState>((set, get) => ({
   presence: new Map(),
   gameState: {},
   socket: null,
+  voiceListener: null,
 
   async connect(campaignId) {
     get().disconnect();
@@ -135,11 +139,15 @@ export const useRoom = create<RoomState>((set, get) => ({
         case 'state.combat':
           set((s) => ({ gameState: { ...s.gameState, [ev.type.replace('state.', '')]: ev.payload.data } }));
           break;
+        case 'voice.signal':
+        case 'voice.state':
+          get().voiceListener?.(ev);
+          break;
         case 'error':
           console.warn('[room] server error:', ev.payload.message);
           break;
         default:
-          break; // voice events handled by the voice layer
+          break;
       }
     });
     // Store unsubscribe on disconnect via closure
@@ -169,6 +177,14 @@ export const useRoom = create<RoomState>((set, get) => ({
 
   sendRoll(expression) {
     get().socket?.send({ type: 'dice.roll', payload: { expression } });
+  },
+
+  sendVoiceSignal(to, data) {
+    get().socket?.send({ type: 'voice.signal', payload: { to, data } });
+  },
+
+  setVoiceListener(fn) {
+    set({ voiceListener: fn });
   },
 
   addSystem(text) {
