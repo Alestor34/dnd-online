@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import Landing from './pages/Landing';
 import AuthPage from './pages/AuthPage';
 import Dashboard from './pages/Dashboard';
+import CampaignPage from './pages/CampaignPage';
 import { useAuth } from './lib/authStore';
 
 export default function App() {
@@ -21,7 +22,7 @@ export default function App() {
       <Route path="/" element={<Landing />} />
       <Route path="/auth" element={session ? <Navigate to="/dashboard" replace /> : <AuthPage />} />
       <Route path="/dashboard" element={session ? <Dashboard /> : <Navigate to="/auth" replace />} />
-      {/* Phase 3+ routes land here: /campaign/:id */}
+      <Route path="/campaign/:id" element={session ? <CampaignPage /> : <Navigate to="/auth" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

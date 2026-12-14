@@ -1,0 +1,179 @@
+/**
+ * Room store: owns the GameSocket connection for a campaign and exposes
+ * reactive state (messages, presence, connection status) to React.
+ */
+import { create } from 'zustand';
+import { GameSocket, type SocketEvent } from './socket';
+import type { DiceRollResult } from './types';
+
+export interface ChatMessage {
+  id: string;
+  kind: 'chat.public' | 'chat.private' | 'dice.roll' | 'system';
+  from: string;
+  fromName: string;
+  text?: string;
+  roll?: DiceRollResult;
+  to?: string | null;
+  ts: number;
+}
+
+export interface PresenceUser {
+  userId: string;
+  name: string;
+  isGM: boolean;
+  online: boolean;
+}
+
+type ConnState = 'connecting' | 'online' | 'offline';
+
+interface RoomState {
+  campaignId: string | null;
+  myUserId: string | null;
+  conn: ConnState;
+  messages: ChatMessage[];
+  presence: Map<string, PresenceUser>;
+  gameState: Record<string, unknown>;
+  socket: GameSocket | null;
+  connect: (campaignId: string) => Promise<void>;
+  disconnect: () => void;
+  sendChat: (text: string, to?: string | null) => void;
+  sendRoll: (expression: string) => void;
+  addSystem: (text: string) => void;
+}
+
+function toChatMessage(ev: Extract<SocketEvent, { type: 'chat.public' | 'chat.private' | 'dice.roll' }>): ChatMessage {
+  const p = ev.payload as Record<string, unknown>;
+  if (ev.type === 'dice.roll') {
+    const wrapper = p as unknown as { id: string; ts: number; result: DiceRollResult };
+    return {
+      id: wrapper.id,
+      kind: 'dice.roll',
+      from: wrapper.result.rollerId,
+      fromName: wrapper.result.rollerName,
+      roll: wrapper.result,
+      ts: wrapper.ts,
+    };
+  }
+  return {
+    id: String(p.id ?? crypto.randomUUID()),
+    kind: ev.type,
+    from: String(p.from ?? ''),
+    fromName: String(p.fromName ?? '?'),
+    text: String(p.text ?? ''),
+    to: (p.to as string | null) ?? null,
+    ts: Number(p.ts ?? Date.now()),
+  };
+}
+
+export const useRoom = create<RoomState>((set, get) => ({
+  campaignId: null,
+  myUserId: null,
+  conn: 'offline',
+  messages: [],
+  presence: new Map(),
+  gameState: {},
+  socket: null,
+
+  async connect(campaignId) {
+    get().disconnect();
+    set({ campaignId, conn: 'connecting', messages: [], presence: new Map(), gameState: {} });
+    const socket = new GameSocket(campaignId);
+    set({ socket });
+
+    const unsub = socket.on((ev) => {
+      switch (ev.type) {
+        case 'welcome': {
+          const p = ev.payload;
+          const messages: ChatMessage[] = [];
+          for (const h of p.history as Array<Record<string, unknown>>) {
+            if (h.type === 'dice.roll') {
+              messages.push({
+                id: String(h.id), kind: 'dice.roll',
+                from: String(h.from), fromName: String(h.fromName),
+                roll: h.payload as DiceRollResult, ts: Number(h.ts),
+              });
+            } else if (h.type === 'chat.public' || h.type === 'chat.private') {
+              messages.push({
+                id: String(h.id), kind: h.type, from: String(h.from), fromName: String(h.fromName),
+                text: String((h.payload as Record<string, unknown>).text ?? ''),
+                to: ((h.payload as Record<string, unknown>).to as string | null) ?? null,
+                ts: Number(h.ts),
+              });
+            }
+          }
+          const presence = new Map<string, PresenceUser>();
+          for (const u of p.presence as Array<{ userId: string; name: string; isGM: boolean }>) {
+            presence.set(u.userId, { ...u, online: true });
+          }
+          const myUserId = p.you?.userId ?? null;
+          if (myUserId && presence.has(myUserId)) {
+            // keep existing role info if welcome arrives late
+          }
+          set({ conn: 'online', messages, presence, gameState: p.state as Record<string, unknown>, myUserId });
+          break;
+        }
+        case 'chat.public':
+        case 'chat.private':
+        case 'dice.roll':
+          set((s) => ({ messages: [...s.messages.slice(-499), toChatMessage(ev)] }));
+          break;
+        case 'presence': {
+          set((s) => {
+            const presence = new Map(s.presence);
+            const existing = presence.get(ev.payload.userId);
+            if (ev.payload.event === 'join') {
+              presence.set(ev.payload.userId, { userId: ev.payload.userId, name: ev.payload.name, isGM: existing?.isGM ?? false, online: true });
+            } else if (existing) {
+              presence.set(ev.payload.userId, { ...existing, online: false });
+            }
+            return { presence };
+          });
+          break;
+        }
+        case 'state.token':
+        case 'state.fog':
+        case 'state.combat':
+          set((s) => ({ gameState: { ...s.gameState, [ev.type.replace('state.', '')]: ev.payload.data } }));
+          break;
+        case 'error':
+          console.warn('[room] server error:', ev.payload.message);
+          break;
+        default:
+          break; // voice events handled by the voice layer
+      }
+    });
+    // Store unsubscribe on disconnect via closure
+    (socket as unknown as { _unsub?: () => void })._unsub = unsub;
+
+    try {
+      await socket.connect();
+    } catch {
+      set({ conn: 'offline' }); // GameSocket will retry; UI shows status
+    }
+  },
+
+  disconnect() {
+    const s = get().socket;
+    if (s) {
+      (s as unknown as { _unsub?: () => void })._unsub?.();
+      s.close();
+    }
+    set({ socket: null, conn: 'offline', campaignId: null });
+  },
+
+  sendChat(text, to = null) {
+    const t = text.trim();
+    if (!t) return;
+    get().socket?.send({ type: 'chat.send', payload: { text: t.slice(0, 2000), to } });
+  },
+
+  sendRoll(expression) {
+    get().socket?.send({ type: 'dice.roll', payload: { expression } });
+  },
+
+  addSystem(text) {
+    set((s) => ({
+      messages: [...s.messages, { id: crypto.randomUUID(), kind: 'system', from: '', fromName: '', text, ts: Date.now() }],
+    }));
+  },
+}));

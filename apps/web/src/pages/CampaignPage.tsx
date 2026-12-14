@@ -1,0 +1,110 @@
+import { useEffect, useState } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import { useAuth } from '../lib/authStore';
+import { useRoom } from '../lib/roomStore';
+import { listMembers, createInvitation, listInvitations, type CampaignMember, type Invitation } from '../lib/campaigns';
+import ChatPanel from '../components/ChatPanel';
+
+export default function CampaignPage() {
+  const { id } = useParams<{ id: string }>();
+  const { session } = useAuth();
+  const { conn, connect, disconnect, presence, myUserId, messages } = useRoom();
+  const [members, setMembers] = useState<CampaignMember[]>([]);
+  const [invites, setInvites] = useState<Invitation[]>([]);
+  const [isGM, setIsGM] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const campaignId = id!;
+
+  useEffect(() => {
+    if (!id || !session) return;
+    connect(id);
+    // Static campaign data (members, role, invites) via Supabase/RLS.
+    listMembers(id).then((m) => {
+      setMembers(m);
+      const me = m.find((x) => x.user_id === session.user.id);
+      setIsGM(me?.role === 'gm');
+      if (me?.role === 'gm') listInvitations(id).then(setInvites).catch(() => {});
+    }).catch(() => {});
+    return () => disconnect();
+  }, [id, session]);
+
+  // Reflect live presence into member rows.
+  const onlineIds = new Set([...presence.entries()].filter(([, p]) => p.online).map(([uid]) => uid));
+
+  async function handleInvite() {
+    if (!session) return;
+    try {
+      const inv = await createInvitation(campaignId, session.user.id);
+      setInvites((prev) => [inv, ...prev]);
+    } catch { /* surfaced by list error state in production */ }
+  }
+
+  function copyCode(code: string) {
+    navigator.clipboard?.writeText(code).then(() => {
+      setCopied(code);
+      setTimeout(() => setCopied(null), 1500);
+    });
+  }
+
+  return (
+    <div className="h-full flex flex-col">
+      <header className="flex items-center justify-between px-4 py-3 border-b border-gold/20 bg-wood/80 backdrop-blur">
+        <div className="flex items-center gap-4">
+          <Link to="/dashboard" className="btn-ghost text-xs px-3 py-1">← Dashboard</Link>
+          <h1 className="font-display text-gold text-lg">Campaign</h1>
+          <span className={`text-xs px-2 py-0.5 rounded-full border ${conn === 'online' ? 'border-green-600/50 text-green-400' : conn === 'connecting' ? 'border-ember/50 text-ember animate-pulse' : 'border-burgundy-bright/50 text-burgundy-bright'}`}>
+            {conn === 'online' ? '● Connected' : conn === 'connecting' ? '◌ Connecting…' : '○ Offline — reconnecting'}
+          </span>
+        </div>
+        <div className="text-sm text-parchment-dim font-fell italic">
+          {onlineIds.size} here now · {messages.length} messages
+        </div>
+      </header>
+
+      <div className="flex-1 flex min-h-0">
+        {/* Sidebar: members + GM invite management */}
+        <aside className="w-64 shrink-0 border-r border-gold/15 bg-wood/50 p-4 overflow-y-auto hidden md:block">
+          <h2 className="font-display text-gold text-sm mb-3">Party</h2>
+          <ul className="space-y-2">
+            {members.map((m) => (
+              <li key={m.user_id} className="flex items-center gap-2 text-sm">
+                <span className={`w-2 h-2 rounded-full ${onlineIds.has(m.user_id) ? 'bg-green-500' : 'bg-parchment-dim/30'}`} />
+                <span className={m.user_id === myUserId ? 'text-gold' : 'text-parchment'}>
+                  {m.profile?.display_name ?? 'Adventurer'}
+                </span>
+                {m.role === 'gm' && <span className="text-[10px] text-ember border border-ember/40 rounded px-1">GM</span>}
+              </li>
+            ))}
+          </ul>
+
+          {isGM && (
+            <div className="mt-6">
+              <div className="flex items-center justify-between mb-2">
+                <h2 className="font-display text-gold text-sm">Invitations</h2>
+                <button className="btn-gold text-xs px-2 py-1" onClick={handleInvite}>+ Create</button>
+              </div>
+              {invites.length === 0 && <p className="text-parchment-dim/60 text-xs font-fell italic">No access codes yet.</p>}
+              <ul className="space-y-1">
+                {invites.map((inv) => (
+                  <li key={inv.id} className="panel-inset px-2 py-1.5 text-xs flex items-center justify-between gap-2">
+                    <code className="text-gold-bright tracking-wider">{inv.code}</code>
+                    <button className="text-parchment-dim hover:text-gold" onClick={() => copyCode(inv.code)}>
+                      {copied === inv.code ? '✓' : 'copy'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-parchment-dim/50 text-[10px] mt-2">Share a code — players enter it on the dashboard. Expires in 7 days.</p>
+            </div>
+          )}
+        </aside>
+
+        {/* Main: chat (tabletop view arrives in Phase 7) */}
+        <main className="flex-1 min-w-0 flex flex-col">
+          <ChatPanel />
+        </main>
+      </div>
+    </div>
+  );
+}
