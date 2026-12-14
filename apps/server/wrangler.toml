@@ -1,0 +1,19 @@
+name = "dnd-online-api"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+# Durable Object: one instance per campaign. Real-time hub for game state,
+# chat, dice, combat and voice signaling. SQLite storage backend works on the
+# Workers Free plan (100k requests/day, 13k GB-s compute).
+[[durable_objects.bindings]]
+name = "CAMPAIGN_ROOM"
+class_name = "CampaignRoom"
+
+[[migrations]]
+tag = "v1"
+# SQLite storage backend is required for the Free plan and gives the room
+# persistent key-value + message storage.
+new_sqlite_classes = ["CampaignRoom"]
+
+# Secrets (set with `wrangler secret put`):
+#   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ALLOWED_ORIGIN

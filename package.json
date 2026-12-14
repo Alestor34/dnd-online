@@ -1,0 +1,21 @@
+{
+  "name": "dnd-online",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A multiplayer D&D virtual tabletop - free-tier architecture",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev -w apps/web",
+    "dev:server": "npm run dev -w apps/server",
+    "build:web": "npm run build -w apps/web",
+    "deploy:server": "npm run deploy -w apps/server",
+    "build": "npm run build:web"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "workerd@1.20261208.1": true
+  }
+}

@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   D&D Online — dark fantasy theme
+   Palette: deep charcoal/brown backgrounds, antique gold primary,
+   burgundy secondary, muted blue accent. Fonts: Cinzel (headings),
+   Crimson Text / IM Fell English (body).
+   ========================================================================== */
+@theme {
+  --color-ink: #0d0b09;          /* deepest charcoal */
+  --color-wood: #1a140f;         /* dark wood panel */
+  --color-wood-light: #241b13;   /* raised panel */
+  --color-parchment: #e8dcc0;    /* aged paper text */
+  --color-parchment-dim: #b3a684;
+  --color-gold: #c9a227;         /* antique gold */
+  --color-gold-bright: #e6c34a;
+  --color-gold-dim: #8a7019;
+  --color-burgundy: #6e1e2b;     /* secondary */
+  --color-burgundy-bright: #93293a;
+  --color-arcane: #4a6d8c;       /* muted blue accent */
+  --color-arcane-bright: #6f93b3;
+  --color-ember: #d97b29;        /* candlelight highlight */
+
+  --font-display: "Cinzel", serif;
+  --font-body: "Crimson Text", serif;
+  --font-fell: "IM Fell English", serif;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  background-color: var(--color-ink);
+  color: var(--color-parchment);
+  font-family: var(--font-body);
+  /* Atmospheric candlelit vignette over deep charcoal */
+  background-image:
+    radial-gradient(ellipse 80% 60% at 50% -10%, rgba(217, 123, 41, 0.08), transparent 60%),
+    radial-gradient(ellipse 60% 50% at 85% 100%, rgba(74, 109, 140, 0.06), transparent 60%),
+    radial-gradient(ellipse 50% 40% at 10% 90%, rgba(110, 30, 43, 0.08), transparent 60%);
+  background-attachment: fixed;
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
+}
+
+/* Ornamental panel: dark wood with gold hairline border */
+.panel {
+  background: linear-gradient(180deg, var(--color-wood-light), var(--color-wood));
+  border: 1px solid rgba(201, 162, 39, 0.35);
+  border-radius: 0.5rem;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(232, 220, 192, 0.06);
+}
+
+.panel-inset {
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(201, 162, 39, 0.15);
+  border-radius: 0.375rem;
+}
+
+/* Gold gradient button */
+.btn-gold {
+  font-family: var(--font-display);
+  background: linear-gradient(180deg, var(--color-gold-bright), var(--color-gold) 55%, var(--color-gold-dim));
+  color: #1a140f;
+  border: 1px solid #6e5a12;
+  border-radius: 0.375rem;
+  padding: 0.5rem 1.25rem;
+  font-weight: 600;
+  transition: filter 150ms ease, transform 100ms ease, box-shadow 150ms ease;
+  box-shadow: 0 2px 10px rgba(201, 162, 39, 0.25);
+}
+.btn-gold:hover { filter: brightness(1.1); box-shadow: 0 2px 16px rgba(230, 195, 74, 0.4); }
+.btn-gold:active { transform: translateY(1px); }
+.btn-gold:disabled { filter: grayscale(0.6) brightness(0.7); cursor: not-allowed; }
+
+.btn-ghost {
+  font-family: var(--font-display);
+  border: 1px solid rgba(201, 162, 39, 0.4);
+  color: var(--color-gold);
+  border-radius: 0.375rem;
+  padding: 0.5rem 1.25rem;
+  transition: background 150ms ease, color 150ms ease;
+}
+.btn-ghost:hover { background: rgba(201, 162, 39, 0.12); color: var(--color-gold-bright); }
+
+.input-rune {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(201, 162, 39, 0.3);
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  color: var(--color-parchment);
+  font-family: var(--font-body);
+  width: 100%;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.input-rune:focus {
+  outline: none;
+  border-color: var(--color-gold);
+  box-shadow: 0 0 0 2px rgba(201, 162, 39, 0.2);
+}
+.input-rune::placeholder { color: rgba(179, 166, 132, 0.5); }
+
+/* Flickering candlelight for the landing title */
+@keyframes candle-flicker {
+  0%, 100% { text-shadow: 0 0 18px rgba(217, 123, 41, 0.35), 0 0 40px rgba(201, 162, 39, 0.15); opacity: 1; }
+  45% { text-shadow: 0 0 12px rgba(217, 123, 41, 0.25), 0 0 28px rgba(201, 162, 39, 0.1); opacity: 0.97; }
+  60% { text-shadow: 0 0 22px rgba(217, 123, 41, 0.4), 0 0 52px rgba(201, 162, 39, 0.2); opacity: 1; }
+  75% { text-shadow: 0 0 14px rgba(217, 123, 41, 0.3), 0 0 34px rgba(201, 162, 39, 0.12); opacity: 0.98; }
+}
+.candle-title {
+  animation: candle-flicker 4.5s ease-in-out infinite;
+  color: var(--color-gold);
+}
+
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fade-in-up { animation: fade-in-up 400ms ease both; }
+
+/* Scrollbars themed to match */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--color-ink); }
+::-webkit-scrollbar-thumb { background: #3a2d1c; border-radius: 5px; border: 2px solid var(--color-ink); }
+::-webkit-scrollbar-thumb:hover { background: var(--color-gold-dim); }
