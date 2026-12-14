@@ -35,6 +35,8 @@ interface RoomState {
   gameState: Record<string, unknown>;
   socket: GameSocket | null;
   voiceListener: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null;
+  liveRoll: { id: string; result: DiceRollResult } | null;
+  dismissLiveRoll: () => void;
   connect: (campaignId: string) => Promise<void>;
   disconnect: () => void;
   sendChat: (text: string, to?: string | null) => void;
@@ -77,10 +79,11 @@ export const useRoom = create<RoomState>((set, get) => ({
   gameState: {},
   socket: null,
   voiceListener: null,
+  liveRoll: null,
 
   async connect(campaignId) {
     get().disconnect();
-    set({ campaignId, conn: 'connecting', messages: [], presence: new Map(), gameState: {} });
+    set({ campaignId, conn: 'connecting', messages: [], presence: new Map(), gameState: {}, liveRoll: null });
     const socket = new GameSocket(campaignId);
     set({ socket });
 
@@ -118,9 +121,17 @@ export const useRoom = create<RoomState>((set, get) => ({
         }
         case 'chat.public':
         case 'chat.private':
-        case 'dice.roll':
           set((s) => ({ messages: [...s.messages.slice(-499), toChatMessage(ev)] }));
           break;
+        case 'dice.roll': {
+          const m = toChatMessage(ev);
+          // liveRoll drives the 3D dice tray; history replays stay text-only
+          set((s) => ({
+            messages: [...s.messages.slice(-499), m],
+            liveRoll: m.roll ? { id: m.id, result: m.roll } : s.liveRoll,
+          }));
+          break;
+        }
         case 'presence': {
           set((s) => {
             const presence = new Map(s.presence);
@@ -166,7 +177,11 @@ export const useRoom = create<RoomState>((set, get) => ({
       (s as unknown as { _unsub?: () => void })._unsub?.();
       s.close();
     }
-    set({ socket: null, conn: 'offline', campaignId: null });
+    set({ socket: null, conn: 'offline', campaignId: null, liveRoll: null });
+  },
+
+  dismissLiveRoll() {
+    set({ liveRoll: null });
   },
 
   sendChat(text, to = null) {

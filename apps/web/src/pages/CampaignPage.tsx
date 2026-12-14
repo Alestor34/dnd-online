@@ -6,6 +6,7 @@ import { listMembers, createInvitation, listInvitations, type CampaignMember, ty
 import ChatPanel from '../components/ChatPanel';
 import CharactersTab from '../components/CharactersTab';
 import VoiceBar from '../components/VoiceBar';
+import RollOverlay from '../components/dice/RollOverlay';
 import { getVoiceManager } from '../lib/voice';
 
 export default function CampaignPage() {
@@ -135,6 +136,9 @@ export default function CampaignPage() {
           </div>
         </main>
       </div>
+
+      {/* 3D dice tray: appears whenever a live roll lands */}
+      <RollOverlay />
     </div>
   );
 }
