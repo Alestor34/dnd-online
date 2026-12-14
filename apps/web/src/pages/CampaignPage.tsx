@@ -4,6 +4,7 @@ import { useAuth } from '../lib/authStore';
 import { useRoom } from '../lib/roomStore';
 import { listMembers, createInvitation, listInvitations, type CampaignMember, type Invitation } from '../lib/campaigns';
 import ChatPanel from '../components/ChatPanel';
+import CharactersTab from '../components/CharactersTab';
 
 export default function CampaignPage() {
   const { id } = useParams<{ id: string }>();
@@ -13,6 +14,7 @@ export default function CampaignPage() {
   const [invites, setInvites] = useState<Invitation[]>([]);
   const [isGM, setIsGM] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [tab, setTab] = useState<'chat' | 'characters'>('chat');
 
   const campaignId = id!;
 
@@ -100,9 +102,24 @@ export default function CampaignPage() {
           )}
         </aside>
 
-        {/* Main: chat (tabletop view arrives in Phase 7) */}
+        {/* Main: tabbed workspace (tabletop view arrives in Phase 7) */}
         <main className="flex-1 min-w-0 flex flex-col">
-          <ChatPanel />
+          <div className="flex border-b border-gold/20 bg-wood/60">
+            {(['chat', 'characters'] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={`px-4 py-2 text-sm font-display transition-colors ${tab === t ? 'text-gold border-b-2 border-gold' : 'text-parchment-dim hover:text-parchment'}`}
+              >
+                {t === 'chat' ? '💬 Chat' : '📜 Characters'}
+              </button>
+            ))}
+          </div>
+          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
+            {tab === 'chat' ? <ChatPanel /> : session ? (
+              <CharactersTab campaignId={campaignId} userId={session.user.id} isGM={isGM} />
+            ) : null}
+          </div>
         </main>
       </div>
     </div>

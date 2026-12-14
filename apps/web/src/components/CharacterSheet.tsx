@@ -1,0 +1,238 @@
+import { useRef, useState } from 'react';
+import type { Character } from '../lib/types';
+import { STAT_KEYS, statLabel } from '../lib/types';
+import { derived, updateCharacter } from '../lib/characters';
+import { supabase } from '../lib/supabase';
+
+interface Props {
+  character: Character;
+  isOwner: boolean;
+  onSaved: (c: Character) => void;
+  onClose: () => void;
+}
+
+/**
+ * Editable character sheet with debounced autosave (800ms after last edit).
+ * Owners edit everything; non-owners get a read-only view.
+ */
+export default function CharacterSheet({ character, isOwner, onSaved, onClose }: Props) {
+  const [draft, setDraft] = useState<Character>(character);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [hpDelta, setHpDelta] = useState('');
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<Partial<Character>>({});
+
+  const d = derived(draft);
+
+  function patch(p: Partial<Character>) {
+    if (!isOwner) return;
+    setDraft((prev) => ({ ...prev, ...p }));
+    pending.current = { ...pending.current, ...p };
+    setSaveState('saving');
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(async () => {
+      const update = pending.current;
+      pending.current = {};
+      try {
+        const saved = await updateCharacter(character.id, update);
+        onSaved(saved);
+        setSaveState('saved');
+        setTimeout(() => setSaveState('idle'), 1500);
+      } catch (e) {
+        console.error('autosave failed', e);
+        setSaveState('error');
+      }
+    }, 800);
+  }
+
+  async function uploadPortrait(file: File) {
+    if (!isOwner) return;
+    try {
+      const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const path = `${draft.owner_id}/${Date.now()}-${safe}`;
+      const { error } = await supabase.storage.from('portraits').upload(path, file, { upsert: true });
+      if (error) throw error;
+      const { data } = supabase.storage.from('portraits').getPublicUrl(path);
+      patch({ portrait_url: data.publicUrl });
+    } catch (e) {
+      console.error('portrait upload failed', e);
+    }
+  }
+
+  function applyHp(delta: number) {
+    const n = Math.abs(parseInt(hpDelta, 10));
+    if (!n || Number.isNaN(n)) return;
+    const current = Math.max(0, Math.min(draft.hit_points.max, draft.hit_points.current + delta * n));
+    patch({ hit_points: { ...draft.hit_points, current } });
+    setHpDelta('');
+  }
+
+  const stepper = (onDec: () => void, onInc: () => void) =>
+    isOwner ? (
+      <div className="flex justify-center gap-1 mt-1">
+        <button className="w-6 h-6 rounded border border-gold/30 text-gold hover:bg-gold/10 text-sm leading-none" onClick={onDec}>−</button>
+        <button className="w-6 h-6 rounded border border-gold/30 text-gold hover:bg-gold/10 text-sm leading-none" onClick={onInc}>+</button>
+      </div>
+    ) : null;
+
+  return (
+    <div className="panel p-5 max-w-3xl mx-auto w-full fade-in-up">
+      <div className="flex items-start justify-between gap-4 mb-4">
+        <div className="flex gap-4 items-center">
+          {/* Portrait */}
+          <div className="w-20 h-20 rounded border border-gold/40 overflow-hidden bg-black/40 shrink-0 relative group">
+            {draft.portrait_url ? (
+              <img src={draft.portrait_url} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-3xl text-gold-dim">🛡</div>
+            )}
+            {isOwner && (
+              <label className="absolute inset-0 flex items-center justify-center bg-black/70 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer text-xs text-gold">
+                Change
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadPortrait(e.target.files[0])} />
+              </label>
+            )}
+          </div>
+          <div>
+            {isOwner ? (
+              <input className="input-rune font-display text-xl !py-1 mb-1" value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="Character name" />
+            ) : (
+              <h2 className="font-display text-gold text-xl">{draft.name}</h2>
+            )}
+            <p className="text-parchment-dim text-sm">
+              Level {draft.level} {draft.cls || '—'} · {draft.race || '—'} · {draft.background || '—'}
+              {draft.alignment && <> · {draft.alignment}</>}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-col items-end gap-2">
+          <button className="btn-ghost text-xs px-3 py-1" onClick={onClose}>← Back</button>
+          <span className={`text-[10px] ${saveState === 'error' ? 'text-burgundy-bright' : saveState === 'idle' ? 'text-transparent' : 'text-arcane-bright'}`}>
+            {saveState === 'saving' ? 'saving…' : saveState === 'saved' ? '✓ saved' : saveState === 'error' ? 'save failed' : '·'}
+          </span>
+        </div>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-4">
+        {STAT_KEYS.map((k) => (
+          <div key={k} className="panel-inset p-2 text-center">
+            <div className="text-[9px] uppercase tracking-widest text-parchment-dim">{statLabel(k)}</div>
+            <div className="text-2xl font-display text-gold">{draft.stats[k]}</div>
+            <div className="text-xs text-arcane-bright">{d.statMods[k] >= 0 ? '+' : ''}{d.statMods[k]}</div>
+            {stepper(
+              () => patch({ stats: { ...draft.stats, [k]: Math.max(1, draft.stats[k] - 1) } }),
+              () => patch({ stats: { ...draft.stats, [k]: Math.min(20, draft.stats[k] + 1) } }),
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Combat basics + level */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4 text-center">
+        <div className="panel-inset p-2">
+          <div className="text-[9px] uppercase tracking-widest text-parchment-dim">Level</div>
+          <div className="text-lg font-display text-parchment">{isOwner ? (
+            <input type="number" min={1} max={20} className="input-rune !py-0 text-center w-16" value={draft.level}
+              onChange={(e) => patch({ level: Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1)) })} />) : draft.level}</div>
+        </div>
+        <div className="panel-inset p-2">
+          <div className="text-[9px] uppercase tracking-widest text-parchment-dim">Armor Class</div>
+          <div className="text-lg font-display text-parchment">{isOwner ? (
+            <input type="number" className="input-rune !py-0 text-center w-16" value={draft.armor_class}
+              onChange={(e) => patch({ armor_class: parseInt(e.target.value, 10) || 0 })} />) : draft.armor_class}</div>
+        </div>
+        <div className="panel-inset p-2">
+          <div className="text-[9px] uppercase tracking-widest text-parchment-dim">Initiative</div>
+          <div className="text-lg font-display text-parchment">{d.initiative >= 0 ? '+' : ''}{d.initiative}</div>
+        </div>
+        <div className="panel-inset p-2">
+          <div className="text-[9px] uppercase tracking-widest text-parchment-dim">Speed</div>
+          <div className="text-lg font-display text-parchment">{isOwner ? (
+            <input type="number" className="input-rune !py-0 text-center w-16" value={draft.speed}
+              onChange={(e) => patch({ speed: parseInt(e.target.value, 10) || 0 })} />) : draft.speed}</div>
+        </div>
+        <div className="panel-inset p-2">
+          <div className="text-[9px] uppercase tracking-widest text-parchment-dim">Proficiency</div>
+          <div className="text-lg font-display text-parchment">+{d.proficiency}</div>
+        </div>
+      </div>
+
+      {/* Hit points */}
+      <div className="panel-inset p-3 mb-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <span className="text-[9px] uppercase tracking-widest text-parchment-dim mr-2">Hit Points</span>
+            <span className={`font-display text-xl ${draft.hit_points.current <= 0 ? 'text-burgundy-bright' : 'text-gold-bright'}`}>
+              {draft.hit_points.current}</span>
+            <span className="text-parchment-dim"> / {draft.hit_points.max}</span>
+            {draft.hit_points.temp > 0 && <span className="text-arcane-bright text-sm ml-2">+{draft.hit_points.temp} temp</span>}
+          </div>
+          {isOwner && (
+            <div className="flex items-center gap-2">
+              <input className="input-rune !py-1 w-20 text-center" type="number" placeholder="amt" value={hpDelta}
+                onChange={(e) => setHpDelta(e.target.value)} />
+              <button className="btn-ghost text-xs px-3 py-1 !border-burgundy-bright/50 !text-burgundy-bright" onClick={() => applyHp(-1)}>Damage</button>
+              <button className="btn-ghost text-xs px-3 py-1 !border-green-700/60 !text-green-400" onClick={() => applyHp(1)}>Heal</button>
+              <label className="text-[10px] text-parchment-dim">Max
+                <input type="number" className="input-rune !py-0.5 !w-16 ml-1 text-center"
+                  value={draft.hit_points.max}
+                  onChange={(e) => {
+                    const max = Math.max(1, parseInt(e.target.value, 10) || 1);
+                    patch({ hit_points: { ...draft.hit_points, max, current: Math.min(draft.hit_points.current, max) } });
+                  }} />
+              </label>
+            </div>
+          )}
+        </div>
+        {/* HP bar */}
+        <div className="h-2 mt-2 rounded bg-black/50 overflow-hidden">
+          <div className={`h-full transition-all ${draft.hit_points.current / draft.hit_points.max > 0.5 ? 'bg-green-700' : draft.hit_points.current / draft.hit_points.max > 0.25 ? 'bg-ember' : 'bg-burgundy-bright'}`}
+            style={{ width: `${Math.max(0, Math.min(100, (draft.hit_points.current / draft.hit_points.max) * 100))}}%` }} />
+        </div>
+      </div>
+
+      {/* Skills */}
+      <div className="mb-4">
+        <h3 className="font-display text-gold text-sm mb-2">Skills <span className="text-parchment-dim/60 text-xs font-body">(+{d.proficiency} when proficient)</span></h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+          {d.skillBonuses.map((s) => (
+            <label key={s.key} className="flex items-center justify-between text-sm px-1 py-0.5 rounded hover:bg-white/5">
+              <span className="flex items-center gap-2">
+                {isOwner && (
+                  <input type="checkbox" checked={s.proficient}
+                    onChange={(e) => patch({ skills: draft.skills.map((sk) => (sk as { key: string }).key === s.key ? { key: s.key, proficient: e.target.checked } : sk) })}
+                    className="accent-[#c9a227]" />
+                )}
+                <span className={s.proficient ? 'text-parchment' : 'text-parchment-dim'}>{s.label}</span>
+              </span>
+              <span className={s.proficient ? 'text-gold-bright font-display' : 'text-parchment-dim'}>{s.bonus >= 0 ? '+' : ''}{s.bonus}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* Biography */}
+      <div>
+        <h3 className="font-display text-gold text-sm mb-2">Biography</h3>
+        {isOwner ? (
+          <textarea className="input-rune min-h-24" value={draft.biography} onChange={(e) => patch({ biography: e.target.value })} placeholder="Your character's story…" />
+        ) : (
+          <p className="text-parchment-dim text-sm whitespace-pre-wrap">{draft.biography || <em>No biography yet.</em>}</p>
+        )}
+      </div>
+
+      {/* History */}
+      {Array.isArray(draft.history) && draft.history.length > 0 && (
+        <div className="mt-4">
+          <h3 className="font-display text-gold text-sm mb-1">History</h3>
+          <ul className="text-xs text-parchment-dim space-y-0.5">
+            {(draft.history as Array<{ ts: number; event: string; level?: number }>).slice(-8).reverse().map((h, i) => (
+              <li key={i}>{new Date(h.ts).toLocaleDateString()} — {h.event}{h.level ? ` (level ${h.level})` : ''}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
