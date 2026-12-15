@@ -342,6 +342,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
           <button className="btn-gold text-xs px-3 py-1.5" disabled={!combatTarget || !!combat.combatants[combat.turn ?? 0]?.actionUsed} onClick={() => sendCombatAction('attack', { targetId: combatTarget, weapon })}>Attack</button>
           <button className="btn-ghost text-xs px-3 py-1.5" disabled={!!combat.combatants[combat.turn ?? 0]?.actionUsed} onClick={() => sendCombatTacticalAction('dash')}>Dash</button>
           <button className="btn-ghost text-xs px-3 py-1.5" disabled={!!combat.combatants[combat.turn ?? 0]?.actionUsed} onClick={() => sendCombatTacticalAction('disengage')}>Disengage</button>
+          <button className="btn-ghost text-xs px-3 py-1.5" disabled={!!combat.combatants[combat.turn ?? 0]?.actionUsed} onClick={() => sendCombatTacticalAction('dodge')}>Dodge</button>
           <label className="text-[10px] text-parchment-dim">Spell
             <select className="input block mt-1" value={spell} onChange={(e) => setSpell(e.target.value)}>
               <option value="fire bolt">Fire Bolt · Cantrip</option><option value="ray of frost">Ray of Frost · Cantrip</option><option value="eldritch blast">Eldritch Blast · Cantrip</option><option value="magic missile">Magic Missile · 1st</option><option value="guiding bolt">Guiding Bolt · 1st</option><option value="cure wounds">Cure Wounds · 1st</option><option value="hold person">Hold Person · 2nd</option><option value="shield of faith">Shield of Faith · 1st</option>
