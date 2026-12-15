@@ -146,7 +146,7 @@ export class CampaignRoom {
           },
         },
       );
-      const rows = (await res.json()) as { role: string }[];
+      const rows = (await res.json()) as { role: string; character_id: string | null }[];
       membership = rows[0] ?? null;
     } catch {
       return new Response('Forbidden: membership check failed', { status: 403 });
