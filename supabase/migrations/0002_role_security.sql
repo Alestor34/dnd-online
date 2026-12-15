@@ -7,7 +7,7 @@ create policy "members gm select" on public.campaign_members for select to authe
   using (user_id = auth.uid() or public.is_campaign_member(campaign_id));
 create policy "members gm insert" on public.campaign_members for insert to authenticated
   with check (
-    (role = 'gm' and exists (select 1 from public.campaigns c where c.id = campaign_id and c.gm_id = auth.uid()))
+    (role = 'gm' and user_id = auth.uid() and exists (select 1 from public.campaigns c where c.id = campaign_id and c.gm_id = auth.uid()))
     or public.is_campaign_gm(campaign_id)
   );
 create policy "members gm update" on public.campaign_members for update to authenticated
