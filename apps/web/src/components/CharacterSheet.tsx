@@ -279,6 +279,24 @@ export default function CharacterSheet({ character, isOwner, canRoll = isOwner, 
         {draft.concentration?.spell && <p className="text-xs text-arcane-bright mt-2">Concentrating on {draft.concentration.spell}.</p>}
       </section>
 
+      {/* Damage defenses */}
+      <section className="panel-inset p-3 mb-4">
+        <h3 className="font-display text-gold text-sm mb-2">Damage Defenses</h3>
+        <p className="text-[10px] text-parchment-dim mb-2">Enter damage types separated by commas. These affect damage resolution during combat.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {([
+            ['damage_resistances', 'Resistances'],
+            ['damage_vulnerabilities', 'Vulnerabilities'],
+            ['damage_immunities', 'Immunities'],
+          ] as const).map(([field, label]) => (
+            <label key={field} className="text-[10px] text-parchment-dim">{label}
+              {isOwner ? <input className="input-rune mt-1 text-xs" value={(draft[field] ?? []).join(', ')} onChange={(e) => patch({ [field]: e.target.value.split(',').map((v) => v.trim().toLowerCase()).filter(Boolean) } as Partial<Character>)} placeholder="fire, cold…" />
+                : <p className="text-xs text-parchment mt-1">{(draft[field] ?? []).join(', ') || 'None'}</p>}
+            </label>
+          ))}
+        </div>
+      </section>
+
       {/* Spells and gear */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
         <section className="panel-inset p-3 min-w-0">
