@@ -28,6 +28,9 @@ export default function CampaignPage() {
   useEffect(() => {
     if (!id || !session) return;
     connect(id);
+    listMyCampaigns(session.user.id).then((items) => {
+      setCampaignName(items.find((item) => item.id === id)?.name ?? 'Campaign');
+    }).catch(() => {});
     // Static campaign data (members, role, invites) via Supabase/RLS.
     listMembers(id).then((m) => {
       setMembers(m);
