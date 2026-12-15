@@ -16,16 +16,12 @@ import * as THREE from 'three';
 import { buildDieSpec, makeLabelTexture, type DieSkin } from '../../lib/diceGeometry';
 
 const UP = new THREE.Vector3(0, 1, 0);
-/** Where the settled label's top edge should point: away from the camera (camera sits at +z), like a book on a table. */
-const LABEL_AWAY = new THREE.Vector3(0, 0, -1);
-const ALIGN_MS = 520;     // duration of the settle->rest flick
 const SETTLE_FRAMES = 24; // consecutive slow frames before we call it settled
-const FAILSAFE_MS = 7000; // wedged? align anyway
+const FAILSAFE_MS = 10000; // allow a real roll to finish before reading the top face
 
 export interface DieMeshProps {
   sides: number;
   labels?: number[];
-  target: number;
   origin: [number, number, number];
   skin: DieSkin;
   onSettled?: (value: number) => void;
@@ -76,19 +72,10 @@ export default function DieMesh({ sides, labels, origin, skin, onSettled }: DieM
     phase: 'toss' as 'toss' | 'done',
     still: 0,
     born: performance.now(),
-    alignStart: 0,
-    fromQ: new THREE.Quaternion(),
-    toQ: new THREE.Quaternion(),
-    fromPos: new THREE.Vector3(),
-    pos: new THREE.Vector3(),
-    hop: 0,
   });
   const tmp = useRef({
-    x: new THREE.Vector3(),
-    x2: new THREE.Vector3(),
-    q1: new THREE.Quaternion(),
-    qYaw: new THREE.Quaternion(),
     q: new THREE.Quaternion(),
+    up: new THREE.Vector3(),
   });
 
   useFrame(() => {
