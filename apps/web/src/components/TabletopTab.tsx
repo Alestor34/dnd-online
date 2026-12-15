@@ -157,7 +157,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
               })}
             </div>
             <div className="absolute inset-0 pointer-events-none z-[2]">
-              <Canvas orthographic camera={{ position: [0, 25, 10], zoom: 30, near: 0.1, far: 100 }} gl={{ alpha: true, antialias: true }} dpr={[1, 1.5]}>
+              <Canvas orthographic camera={{ position: [0, 25, 10], zoom: 0.12, near: 0.1, far: 100 }} gl={{ alpha: true, antialias: true }} dpr={[1, 1.5]}>
                 <ambientLight intensity={1.1} />
                 <directionalLight position={[4, 12, 5]} intensity={1.8} castShadow />
                 <gridHelper args={[Math.max(map.cells_wide, map.cells_high), Math.max(map.cells_wide, map.cells_high), "#c9a227", "#8a7958"]} position={[0, 0.02, 0]} />
