@@ -41,7 +41,7 @@
     (GM-only), `combat.update` (GM-only), `voice.signal`, `voice.state`.
   - Per-client token-bucket rate limit: 40 msgs / 5 s.
 
-### Database (`supabase/migrations/0001_init.sql`)
+### Database (`supabase/migrations/`)\nApply migrations 0001 through 0004 in numerical order. Migration 0004 adds a\nsmall security-definer RPC so players can select their own active character\nwithout gaining permission to edit their campaign role.
 Tables: profiles, campaigns, campaign_members, invitations, characters,
 maps, tokens, fog_reveals, chat_messages, dice_rolls, encounters, gm_notes,
 spells_ref, items_ref, creatures_ref. RLS enabled everywhere; helper functions

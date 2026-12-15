@@ -61,9 +61,9 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-full max-w-5xl mx-auto px-6 py-8">
-      <header className="flex items-center justify-between mb-10">
-        <h1 className="font-display text-gold text-3xl">D&D Online</h1>
+    <div className="min-h-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 fade-in-up">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-8 sm:mb-10">
+        <div><h1 className="font-display text-gold text-3xl candle-title">D&D Online</h1><p className="text-xs text-parchment-dim mt-1">Your table, your party, your next adventure.</p></div>
         <div className="flex items-center gap-4">
           <span className="text-parchment-dim text-sm font-fell italic">
             {session?.user.user_metadata?.display_name || session?.user.email}
@@ -72,8 +72,8 @@ export default function Dashboard() {
         </div>
       </header>
 
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="font-display text-parchment text-xl">Your Campaigns</h2>
+      <div className="flex items-center justify-between gap-3 mb-5">
+        <div><h2 className="font-display text-parchment text-xl">Your Campaigns</h2><p className="text-xs text-parchment-dim mt-1">{campaigns.length} {campaigns.length === 1 ? "campaign" : "campaigns"} available</p></div>
         <button className="btn-gold text-sm" onClick={() => setShowCreate((v) => !v)}>
           {showCreate ? 'Cancel' : '+ New Campaign'}
         </button>
@@ -90,7 +90,7 @@ export default function Dashboard() {
         </form>
       )}
 
-      <form onSubmit={handleJoin} className="panel p-5 mb-8 flex gap-3 items-center">
+      <form onSubmit={handleJoin} className="panel p-3 sm:p-4 mb-8 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
         <input
           className="input-rune flex-1"
           placeholder="Enter an access code to join a campaign…"
@@ -104,14 +104,14 @@ export default function Dashboard() {
       {loading ? (
         <p className="text-parchment-dim font-fell italic animate-pulse">Consulting the ledgers…</p>
       ) : campaigns.length === 0 ? (
-        <div className="panel p-10 text-center">
-          <p className="text-parchment-dim font-fell text-lg mb-2">No campaigns yet.</p>
-          <p className="text-parchment-dim/70 text-sm">Create one to begin your adventure, or join with an access code from your Game Master.</p>
+        <div className="panel p-6 sm:p-10 text-center">
+          <div className="text-4xl mb-3">🗺️</div><p className="text-parchment-dim font-fell text-lg mb-2">Your adventure begins here.</p>
+          <p className="text-parchment-dim/70 text-sm max-w-md mx-auto">Create a campaign to become its Game Master, or enter an invitation code from a friend to join an existing table.</p>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:gap-4 sm:grid-cols-2">
           {campaigns.map((c) => (
-            <Link key={c.id} to={`/campaign/${c.id}`} className="panel p-5 block hover:border-gold transition-colors">
+            <Link key={c.id} to={`/campaign/${c.id}`} className="panel p-4 sm:p-5 block hover:border-gold hover:-translate-y-0.5 transition-all">
               <div className="flex items-start justify-between">
                 <h3 className="font-display text-gold text-lg">{c.name}</h3>
                 <span className={`text-xs px-2 py-0.5 rounded border ${c.my_role === 'gm' ? 'border-ember/50 text-ember' : 'border-arcane/50 text-arcane-bright'}`}>
@@ -119,6 +119,7 @@ export default function Dashboard() {
                 </span>
               </div>
               {c.description && <p className="text-parchment-dim text-sm mt-2">{c.description}</p>}
+              <div className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-gold/10 text-[10px] text-parchment-dim/70"><span>Created {new Date(c.created_at).toLocaleDateString()}</span><span className="text-gold">Enter campaign →</span></div>
             </Link>
           ))}
         </div>

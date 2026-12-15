@@ -37,13 +37,14 @@ export async function signIn(email: string, password: string) {
   if (error) throw error;
 }
 
-export async function signUp(email: string, password: string, displayName: string) {
-  const { error } = await supabase.auth.signUp({
+export async function signUp(email: string, password: string, displayName: string): Promise<boolean> {
+  const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: { data: { display_name: displayName } },
   });
   if (error) throw error;
+  return !!data.session;
 }
 
 export async function sendPasswordReset(email: string) {

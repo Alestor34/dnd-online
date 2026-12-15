@@ -1,37 +1,28 @@
 /**
  * One physics die on the tray.
  *
- * The body is a convex-hull rigid body wearing the die mesh; every face gets
- * a label decal from the cached canvas texture. Once the body stops moving
- * (or after a 7s failsafe, e.g. wedged against a wall) it tips over to rest
- * flat with the server's authoritative value facing the sky - the physically
- * valid pose a real die lands in. The correction is the smallest possible
- * one (minimal twist + yaw chosen so the label reads toward the camera),
- * played as a short hop-and-flick so it never looks like mid-air spinning.
- */
-import { useMemo, useRef } from 'react';
+ * The die is a convex-hull rigid body with a label on each face. After the
+ * body naturally settles, the face normal most closely aligned with world-up
+ * is reported as the result. No server target or post-roll alignment exists.
+ */import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { ConvexHullCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier';
 import * as THREE from 'three';
 import { buildDieSpec, makeLabelTexture, type DieSkin } from '../../lib/diceGeometry';
 
 const UP = new THREE.Vector3(0, 1, 0);
-/** Where the settled label's top edge should point: away from the camera (camera sits at +z), like a book on a table. */
-const LABEL_AWAY = new THREE.Vector3(0, 0, -1);
-const ALIGN_MS = 520;     // duration of the settle->rest flick
 const SETTLE_FRAMES = 24; // consecutive slow frames before we call it settled
-const FAILSAFE_MS = 7000; // wedged? align anyway
+const FAILSAFE_MS = 10000; // allow a real roll to finish before reading the top face
 
 export interface DieMeshProps {
   sides: number;
   labels?: number[];
-  target: number;
   origin: [number, number, number];
   skin: DieSkin;
-  onSettled?: () => void;
+  onSettled?: (value: number) => void;
 }
 
-export default function DieMesh({ sides, labels, target, origin, skin, onSettled }: DieMeshProps) {
+export default function DieMesh({ sides, labels, origin, skin, onSettled }: DieMeshProps) {
   const body = useRef<RapierRigidBody>(null);
   const spec = useMemo(() => buildDieSpec(sides, labels), [sides, labels]);
 
@@ -73,22 +64,13 @@ export default function DieMesh({ sides, labels, target, origin, skin, onSettled
   }, [origin]);
 
   const st = useRef({
-    phase: 'toss' as 'toss' | 'align' | 'done',
+    phase: 'toss' as 'toss' | 'done',
     still: 0,
     born: performance.now(),
-    alignStart: 0,
-    fromQ: new THREE.Quaternion(),
-    toQ: new THREE.Quaternion(),
-    fromPos: new THREE.Vector3(),
-    pos: new THREE.Vector3(),
-    hop: 0,
   });
   const tmp = useRef({
-    x: new THREE.Vector3(),
-    x2: new THREE.Vector3(),
-    q1: new THREE.Quaternion(),
-    qYaw: new THREE.Quaternion(),
     q: new THREE.Quaternion(),
+    up: new THREE.Vector3(),
   });
 
   useFrame(() => {
@@ -105,51 +87,21 @@ export default function DieMesh({ sides, labels, target, origin, skin, onSettled
       s.still = slow ? s.still + 1 : 0;
       if (s.still < SETTLE_FRAMES && performance.now() - s.born < FAILSAFE_MS) return;
 
-      // Settle pose: the authoritative face flat against the sky, exactly
-      // how a real die comes to rest. First the minimal-twist rotation that
-      // puts that face on top, then, among all yaws that keep it on top, the
-      // one that turns the label toward the camera. This is the smallest
-      // physically valid correction from wherever the die actually stopped.
+      // Read the face that actually landed uppermost from the final body
+      // rotation. The simulation itself determines the number shown.
       const rot = rb.rotation();
-      const face = spec.faces.find((f) => f.value === target) ?? spec.faces[0];
-      t.q1.setFromUnitVectors(face.normal, UP);
-      t.x.copy(face.up).applyQuaternion(t.q1); // label's up after that flip
-      t.x.y = 0;
-      if (t.x.lengthSq() < 1e-8) t.x.copy(LABEL_AWAY);
-      t.x.normalize();
-      const theta = Math.atan2(t.x2.crossVectors(t.x, LABEL_AWAY).y, t.x.dot(LABEL_AWAY));
-      t.qYaw.setFromAxisAngle(UP, theta);
-      s.fromQ.set(rot.x, rot.y, rot.z, rot.w);
-      s.toQ.copy(t.qYaw).multiply(t.q1);
-      const tr = rb.translation();
-      s.fromPos.set(tr.x, tr.y, tr.z);
-      // Rest the actual target face on the felt. Keeping the old center height
-      // made different faces float or sink because each face has a different
-      // distance from the die's center of mass.
-      const supportHeight = face.center.dot(face.normal);
-      s.pos.set(tr.x, Math.max(0.02, supportHeight + 0.02), tr.z);
-      // A restrained hop accompanies both the rotation and vertical correction.
-      s.hop = Math.min(0.28, Math.max(0.06, s.fromQ.angleTo(s.toQ) * 0.08));
-      s.alignStart = performance.now();
-      s.phase = 'align';
+      t.q.set(rot.x, rot.y, rot.z, rot.w);
+      let top = spec.faces[0];
+      let highest = -Infinity;
+      for (const face of spec.faces) {
+        const dot = t.up.copy(face.normal).applyQuaternion(t.q).dot(UP);
+        if (dot > highest) { highest = dot; top = face; }
+      }
+      s.phase = 'done';
       rb.setLinvel({ x: 0, y: 0, z: 0 }, false);
       rb.setAngvel({ x: 0, y: 0, z: 0 }, false);
-      return;
-    }
-
-    // align: a short flick - the die hops slightly, tips over and lands flat
-    // on its authoritative face. No mid-air gyroscope spinning.
-    const k = Math.min(1, (performance.now() - s.alignStart) / ALIGN_MS);
-    const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; // easeInOutCubic
-    t.q.slerpQuaternions(s.fromQ, s.toQ, e);
-    t.x.lerpVectors(s.fromPos, s.pos, e);
-    t.x.y += s.hop * Math.sin(Math.PI * k);
-    rb.setTranslation(t.x, false);
-    rb.setRotation(t.q, false);
-    if (k >= 1) {
-      s.phase = 'done';
       rb.sleep();
-      onSettled?.();
+      onSettled?.(top.value);
     }
   });
 

@@ -29,9 +29,13 @@ export default function AuthPage() {
         await signIn(email, password);
         navigate('/dashboard');
       } else if (mode === 'register') {
-        await signUp(email, password, displayName || email.split('@')[0]);
-        setNotice('Check your inbox to confirm your email, then sign in.');
-        setMode('login');
+        const signedIn = await signUp(email, password, displayName || email.split('@')[0]);
+        if (signedIn) {
+          navigate('/dashboard');
+        } else {
+          setNotice('Account created, but Supabase is still requiring email confirmation. Turn off Confirm email in Supabase → Authentication → Sign In / Providers → Email to allow immediate sign-in.');
+          setMode('login');
+        }
       } else {
         await sendPasswordReset(email);
         setNotice('Recovery link sent — check your email.');

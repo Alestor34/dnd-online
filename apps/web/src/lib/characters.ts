@@ -41,6 +41,8 @@ export interface CharacterInput {
   speed: number;
   skills: { key: string; proficient: boolean }[];
   saving_throws?: string[];
+  spells: unknown[];
+  equipment: unknown[];
   biography: string;
   portrait_url?: string | null;
 }
@@ -59,6 +61,8 @@ export function emptyCharacter(): CharacterInput {
     speed: 30,
     skills: SKILLS.map((s) => ({ key: s.key, proficient: false })),
     saving_throws: [],
+    spells: [],
+    equipment: [],
     biography: '',
   };
 }
@@ -118,11 +122,22 @@ export async function deleteCharacter(id: string): Promise<void> {
 }
 
 /** Point the member's active character slot at this character. */
-export async function setActiveCharacter(campaignId: string, userId: string, characterId: string | null) {
-  const { error } = await supabase
-    .from('campaign_members')
-    .update({ character_id: characterId })
-    .eq('campaign_id', campaignId)
-    .eq('user_id', userId);
+export async function setActiveCharacter(campaignId: string, _userId: string, characterId: string | null) {
+  const { error } = await supabase.rpc('set_active_character', {
+    p_campaign_id: campaignId,
+    p_character_id: characterId,
+  });
   if (error) throw error;
+}
+
+/** Read the current member's selected character for this campaign. */
+export async function getActiveCharacterId(campaignId: string, userId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('campaign_members')
+    .select('character_id')
+    .eq('campaign_id', campaignId)
+    .eq('user_id', userId)
+    .single();
+  if (error) throw error;
+  return data?.character_id ?? null;
 }

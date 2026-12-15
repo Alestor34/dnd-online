@@ -3,14 +3,14 @@
  * Responsibilities:
  *  - Real-time WebSocket hub (chat, dice results, token moves, fog of war,
  *    combat updates, WebRTC voice signaling relay).
- *  - Authoritative server-side dice rolling (clients never self-report results).
+ *  - Physical browser dice with server-validated result storage and broadcast.
  *  - Presence (online/offline, mic state, push-to-talk).
  *  - Ephemeral game-state cache + recent chat history in SQLite storage
  *    (Durable Objects SQLite backend - available on the Workers Free plan).
  *  - Membership enforcement: every connection is verified against Supabase
  *    Auth (JWT) AND the campaign_members table before joining.
  */
-import { rollDice, rollAbility, DiceRollResult } from './dice';
+import { rollDice, DiceRollResult } from './dice';
 
 export interface Env {
   SUPABASE_URL: string;
@@ -224,7 +224,10 @@ export class CampaignRoom {
         await this.handleChat(client, msg.payload as { text?: string; to?: string | null });
         break;
       case 'dice.roll':
-        await this.handleRoll(client, msg.payload as { expression?: string });
+        await this.handleRoll(client, msg.payload as { expression?: string; ability?: string; abilityMod?: number });
+        break;
+      case 'dice.result':
+        await this.handlePhysicalRoll(client, msg.payload as { expression?: string; label?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }>; modifier?: number });
         break;
       case 'token.move':
         await this.handleTokenMove(client, msg.payload as { tokenId?: string; id?: string; x?: number; y?: number });
@@ -232,12 +235,20 @@ export class CampaignRoom {
       case 'game.check':
         await this.handleCharacterCheck(client, msg.payload as { characterId?: string; skill?: string; ability?: string; mode?: 'normal' | 'advantage' | 'disadvantage'; kind?: 'skill' | 'ability' | 'save' });
         break;
-      case 'fog.reveal':
-      case 'combat.update': {
+      case 'combat.start':
+        await this.handleCombatStart(client);
+        break;
+      case 'combat.next':
+        await this.handleCombatNext(client);
+        break;
+      case 'fog.reveal': {
         if (!await this.hasCurrentGMRole(client)) { this.sendTo(ws, { type: 'error', payload: { message: 'GM permission required' } }); return; }
-        await this.handleStateUpdate(client, msg.type === 'fog.reveal' ? 'fog' : 'combat', msg.payload);
+        await this.handleStateUpdate(client, 'fog', msg.payload);
         break;
       }
+      case 'combat.update':
+        this.sendTo(ws, { type: 'error', payload: { message: 'Combat state is server-authoritative; use combat commands instead' } });
+        break;
       case 'voice.signal':
         // Relay WebRTC SDP/ICE to a specific peer (or everyone for offers).
         this.relayVoice(client, msg.payload as { to?: string; data: unknown });
@@ -303,6 +314,58 @@ export class CampaignRoom {
     return await res.json() as T[];
   }
 
+  private async readCombatState(): Promise<Record<string, any> | null> {
+    const rows = this.state.storage.sql.exec<{ value: string }>('SELECT value FROM game_state WHERE key = ?', 'combat').toArray();
+    return rows[0] ? JSON.parse(rows[0].value) as Record<string, any> : null;
+  }
+
+  private async writeCombatState(data: Record<string, any>, by: string) {
+    this.state.storage.sql.exec('INSERT INTO game_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', 'combat', JSON.stringify(data), Date.now());
+    this.broadcast({ type: 'state.combat', payload: { by, data } });
+  }
+
+  private async handleCombatStart(client: Client) {
+    if (!await this.hasCurrentGMRole(client)) { this.sendTo(client.ws, { type: 'error', payload: { message: 'Only the GM can start combat' } }); return; }
+    try {
+      const maps = await this.supabaseRows<{ id: string }>('maps', `campaign_id=eq.${encodeURIComponent(client.campaignId)}&is_active=eq.true&select=id&limit=1`);
+      if (!maps[0]) throw new Error('Activate an encounter map first');
+      const tokens = await this.supabaseRows<{ id: string; name: string; character_id: string | null; data: Record<string, unknown> }>('tokens', `campaign_id=eq.${encodeURIComponent(client.campaignId)}&map_id=eq.${encodeURIComponent(maps[0].id)}&select=id,name,character_id,data`);
+      if (!tokens.length) throw new Error('Add at least one miniature before starting combat');
+      const combatants = [];
+      for (const token of tokens) {
+        let dexMod = Number(token.data?.dexMod ?? 0);
+        if (token.character_id) {
+          const chars = await this.supabaseRows<{ stats: Record<string, number> }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats&limit=1`);
+          const dex = Number(chars[0]?.stats?.dex);
+          if (Number.isFinite(dex)) dexMod = Math.floor((dex - 10) / 2);
+        }
+        const init = rollDice(`1d20${dexMod >= 0 ? '+' : ''}${dexMod}`, client.userId, client.name).total;
+        combatants.push({ id: token.id, name: token.name, init, dexMod, movementUsed: 0, actionUsed: false, bonusActionUsed: false, reactionUsed: false });
+      }
+      combatants.sort((a, b) => b.init - a.init || b.dexMod - a.dexMod || a.name.localeCompare(b.name));
+      await this.writeCombatState({ edition: '2024', active: true, round: 1, turn: 0, combatants, log: [{ id: crypto.randomUUID(), text: 'Combat started. Initiative rolled.', ts: Date.now() }] }, client.userId);
+    } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Could not start combat' } }); }
+  }
+
+  private async handleCombatNext(client: Client) {
+    try {
+      const combat = await this.readCombatState();
+      if (!combat?.active || !Array.isArray(combat.combatants) || !combat.combatants.length) throw new Error('No active encounter');
+      const current = combat.combatants[combat.turn ?? 0];
+      if (!current) throw new Error('Invalid initiative turn');
+      if (!client.isGM) {
+        const rows = await this.supabaseRows<{ character_id: string | null }>('tokens', `id=eq.${encodeURIComponent(current.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=character_id&limit=1`);
+        if (!rows[0]?.character_id) throw new Error('Only the GM can end this creature turn');
+        const owners = await this.supabaseRows<{ owner_id: string }>('characters', `id=eq.${encodeURIComponent(rows[0].character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id&limit=1`);
+        if (owners[0]?.owner_id !== client.userId) throw new Error('You can only end your own character turn');
+      }
+      const next = ((combat.turn ?? 0) + 1) % combat.combatants.length;
+      const round = (next === 0) ? (combat.round ?? 1) + 1 : (combat.round ?? 1);
+      const combatants = combat.combatants.map((c: Record<string, any>, i: number) => i === next ? { ...c, movementUsed: 0, actionUsed: false, bonusActionUsed: false, reactionUsed: false } : c);
+      const log = [...(combat.log ?? []), { id: crypto.randomUUID(), text: `Round ${round}: ${combatants[next].name}'s turn.`, ts: Date.now() }].slice(-100);
+      await this.writeCombatState({ ...combat, combatants, turn: next, round, log }, client.userId);
+    } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Could not advance turn' } }); }
+  }
   private async handleTokenMove(client: Client, payload: { tokenId?: string; id?: string; x?: number; y?: number }) {
     const tokenId = String(payload?.tokenId ?? payload?.id ?? '');
     const x = Number(payload?.x), y = Number(payload?.y);
@@ -376,11 +439,14 @@ export class CampaignRoom {
         ? Array.isArray(character.saving_throws) && character.saving_throws.includes(stat)
         : kind === 'skill' && !!skill && Array.isArray(character.skills) && character.skills.some((s) => s.key === skill && s.proficient);
       const bonus = abilityMod + (proficient ? proficiency : 0);
-      const result = rollAbility(bonus, mode, client.userId, client.name);
-      result.expression = `${character.name}: ${kind === 'save' ? stat.toUpperCase() + ' save' : skill || stat.toUpperCase() + ' check'} ${mode === 'normal' ? '' : mode + ' '} ${bonus >= 0 ? '+' : ''}${bonus}`;
-      const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...result }, ts: result.timestamp };
-      this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
-      this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result } });
+      const expression = mode === 'normal'
+        ? `1d20${bonus >= 0 ? '+' : ''}${bonus}`
+        : `2d20k${mode === 'advantage' ? 'h' : 'l'}1${bonus >= 0 ? '+' : ''}${bonus}`;
+      // Keep character ownership/proficiency calculation on the server, while
+      // letting the player's actual physical dice determine the d20 face.
+      rollDice(expression, client.userId, client.name);
+      const label = `${character.name}: ${kind === 'save' ? stat.toUpperCase() + ' save' : skill || stat.toUpperCase() + ' check'} ${mode === 'normal' ? '' : mode + ' '} ${bonus >= 0 ? '+' : ''}${bonus}`;
+      this.sendTo(client.ws, { type: 'dice.request', payload: { expression, label, requestId: crypto.randomUUID() } });
     } catch (e) {
       this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Check failed' } });
     }
@@ -412,30 +478,48 @@ export class CampaignRoom {
   }
 
   private async handleRoll(client: Client, payload: { expression?: string; ability?: string; abilityMod?: number }) {
-    let result: DiceRollResult;
     try {
+      let expression = String(payload?.expression ?? '1d20');
       if (payload?.ability === 'normal' || payload?.ability === 'advantage' || payload?.ability === 'disadvantage') {
-        // Ability check via quick-action buttons: server computes the roll.
         const mod = Math.max(-20, Math.min(20, Math.trunc(Number(payload.abilityMod) || 0)));
-        result = rollAbility(mod, payload.ability, client.userId, client.name);
-        const label = payload.ability === 'advantage' ? 'Advantage d20' : payload.ability === 'disadvantage' ? 'Disadvantage d20' : 'd20';
-        result.expression = `${label}${mod > 0 ? `+${mod}` : mod < 0 ? `${mod}` : ''}`;
-      } else {
-        result = rollDice(String(payload?.expression ?? '1d20'), client.userId, client.name);
+        expression = payload.ability === 'normal' ? `1d20${mod >= 0 ? '+' : ''}${mod}` : `2d20k${payload.ability === 'advantage' ? 'h' : 'l'}1${mod >= 0 ? '+' : ''}${mod}`;
       }
+      // Parse and keep unsupported shapes on the text-only server path.
+      const template = rollDice(expression, client.userId, client.name);
+      if (!template.rolls.length || template.rolls.length > 12 || !/^(?:\\d*)d(?:4|6|8|10|12|20|100)(?:(?:kh|kl)\\d+)?(?:[+-]\\d+)?$/i.test(expression) || template.rolls.some((die) => die.sides !== 100 && ![4, 6, 8, 10, 12, 20].includes(die.sides))) {
+        const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...template }, ts: template.timestamp };
+        this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
+        this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result: template } });
+        return;
+      }
+      this.sendTo(client.ws, { type: 'dice.request', payload: { expression, requestId: crypto.randomUUID() } });
     } catch (e) {
       this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Roll failed' } });
-      return;
     }
-    const stored: StoredMessage = {
-      id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name,
-      payload: { ...result }, ts: result.timestamp,
-    };
-    this.state.storage.sql.exec(
-      'INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)',
-      stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts,
-    );
-    this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result } });
+  }
+
+  private async handlePhysicalRoll(client: Client, payload: { expression?: string; label?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }> }) {
+    try {
+      const expression = String(payload?.expression ?? '');
+      const template = rollDice(expression, client.userId, client.name);
+      const submitted = Array.isArray(payload?.rolls) ? payload.rolls : [];
+      if (submitted.length !== template.rolls.length) throw new Error('Invalid physical dice result');
+      const rolls = template.rolls.map((die, i) => {
+        const face = submitted[i];
+        if (!face || face.sides !== die.sides || face.die !== die.die || !Number.isInteger(face.value) || face.value < 1 || face.value > die.sides) {
+          throw new Error('Invalid physical dice face');
+        }
+        return { die: die.die, sides: die.sides, value: face.value, kept: face.kept !== false };
+      });
+      const modifier = template.modifier;
+      const total = rolls.reduce((sum, die) => sum + (die.kept === false ? 0 : die.value), 0) + modifier;
+      const result: DiceRollResult = { expression: String(payload.label || expression).slice(0, 120), rolls, modifier, total, rollerId: client.userId, rollerName: client.name, timestamp: Date.now() };
+      const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...result }, ts: result.timestamp };
+      this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
+      this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result } });
+    } catch (e) {
+      this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Physical roll failed' } });
+    }
   }
 
   private async handleStateUpdate(client: Client, key: string, payload: unknown) {

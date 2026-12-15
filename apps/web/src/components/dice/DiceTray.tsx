@@ -1,7 +1,7 @@
 /**
  * Physics tray: the 3D table every campaign member sees rolls land on.
- * Fixed floor + four walls keep dice on the felt; each roll spawns dynamic
- * RigidBodies (DieMesh) with randomized throw velocity.
+ * Fixed floor + four walls keep dice on the felt; each die is a dynamic
+ * rigid body whose final upper face is read from the physics simulation.
  */
 import { Canvas } from '@react-three/fiber';
 import { Physics, RigidBody, CuboidCollider } from '@react-three/rapier';
@@ -12,11 +12,10 @@ export interface TrayDie {
   key: string;
   sides: number;
   labels?: number[];
-  target: number;   // authoritative value the die must show when settled
   origin: [number, number, number];
 }
 
-export default function DiceTray({ dice, skin, onSettled }: { dice: TrayDie[]; skin: DieSkin; onSettled?: (key: string) => void }) {
+export default function DiceTray({ dice, skin, onSettled }: { dice: TrayDie[]; skin: DieSkin; onSettled?: (key: string, value: number) => void }) {
   return (
     <Canvas
       shadows
@@ -61,10 +60,9 @@ export default function DiceTray({ dice, skin, onSettled }: { dice: TrayDie[]; s
             key={d.key}
             sides={d.sides}
             labels={d.labels}
-            target={d.target}
             origin={d.origin}
             skin={skin}
-            onSettled={() => onSettled?.(d.key)}
+            onSettled={(value) => onSettled?.(d.key, value)}
           />
         ))}
       </Physics>

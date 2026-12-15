@@ -28,6 +28,9 @@ export default function CharacterSheet({ character, isOwner, canRoll = isOwner, 
   const pending = useRef<Partial<Character>>({});
 
   const d = derived(draft);
+  const itemName = (item: unknown) => typeof item === 'string' ? item : String((item as { name?: string })?.name ?? '');
+  const spellsText = (draft.spells ?? []).map(itemName).filter(Boolean).join('\n');
+  const equipmentText = (draft.equipment ?? []).map(itemName).filter(Boolean).join('\n');
 
   function patch(p: Partial<Character>) {
     if (!isOwner) return;
@@ -254,6 +257,30 @@ export default function CharacterSheet({ character, isOwner, canRoll = isOwner, 
             </label>
           ))}
         </div>
+      </div>
+
+      {/* Spells and gear */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+        <section className="panel-inset p-3 min-w-0">
+          <div className="flex items-center justify-between mb-2"><h3 className="font-display text-gold text-sm">✨ Spells & abilities</h3><span className="text-[10px] text-parchment-dim">{(draft.spells ?? []).length} entries</span></div>
+          {isOwner ? (
+            <textarea className="input-rune min-h-24 text-sm" value={spellsText}
+              onChange={(e) => patch({ spells: e.target.value.split('\n').map((name) => name.trim()).filter(Boolean).map((name) => ({ name, level: 0, prepared: true })) })}
+              placeholder="One spell or ability per line…" />
+          ) : (draft.spells ?? []).length ? (
+            <ul className="space-y-1 text-sm text-parchment-dim">{(draft.spells ?? []).map((item, i) => <li key={i}>✦ {itemName(item)}</li>)}</ul>
+          ) : <p className="text-xs text-parchment-dim/60 italic">No spells or special abilities listed.</p>}
+        </section>
+        <section className="panel-inset p-3 min-w-0">
+          <div className="flex items-center justify-between mb-2"><h3 className="font-display text-gold text-sm">🎒 Equipment & gear</h3><span className="text-[10px] text-parchment-dim">{(draft.equipment ?? []).length} entries</span></div>
+          {isOwner ? (
+            <textarea className="input-rune min-h-24 text-sm" value={equipmentText}
+              onChange={(e) => patch({ equipment: e.target.value.split('\n').map((name) => name.trim()).filter(Boolean).map((name) => ({ name, quantity: 1 })) })}
+              placeholder="One item per line…" />
+          ) : (draft.equipment ?? []).length ? (
+            <ul className="space-y-1 text-sm text-parchment-dim">{(draft.equipment ?? []).map((item, i) => <li key={i}>• {itemName(item)}</li>)}</ul>
+          ) : <p className="text-xs text-parchment-dim/60 italic">No gear listed.</p>}
+        </section>
       </div>
 
       {/* Biography */}

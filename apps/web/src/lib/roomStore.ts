@@ -36,6 +36,9 @@ interface RoomState {
   socket: GameSocket | null;
   voiceListener: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null;
   liveRoll: { id: string; result: DiceRollResult } | null;
+  pendingPhysicalRoll: { expression: string; label?: string; requestId: string } | null;
+  submitPhysicalRoll: (rolls: DiceRollResult['rolls']) => void;
+  cancelPhysicalRoll: () => void;
   dismissLiveRoll: () => void;
   connect: (campaignId: string) => Promise<void>;
   disconnect: () => void;
@@ -44,6 +47,7 @@ interface RoomState {
   sendAbility: (mode: 'normal' | 'advantage' | 'disadvantage', modifier: number) => void;
   sendCharacterCheck: (characterId: string, skill?: string, ability?: string, mode?: 'normal' | 'advantage' | 'disadvantage', kind?: 'skill' | 'ability' | 'save') => void;
   sendCombat: (data: unknown) => void;
+  sendCombatCommand: (command: 'start' | 'next') => void;
   sendTokenMove: (tokenId: string, x: number, y: number) => void;
   sendVoiceSignal: (to: string | null, data: unknown) => void;
   setVoiceListener: (fn: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null) => void;
@@ -84,10 +88,18 @@ export const useRoom = create<RoomState>((set, get) => ({
   socket: null,
   voiceListener: null,
   liveRoll: null,
+  pendingPhysicalRoll: null,
+  cancelPhysicalRoll() { set({ pendingPhysicalRoll: null }); },
+  submitPhysicalRoll(rolls) {
+    const pending = get().pendingPhysicalRoll;
+    if (!pending) return;
+    get().socket?.send({ type: 'dice.result', payload: { expression: pending.expression, label: pending.label, rolls } });
+    set({ pendingPhysicalRoll: null });
+  },
 
   async connect(campaignId) {
     get().disconnect();
-    set({ campaignId, conn: 'connecting', messages: [], presence: new Map(), gameState: {}, liveRoll: null });
+    set({ campaignId, conn: 'connecting', messages: [], presence: new Map(), gameState: {}, liveRoll: null, pendingPhysicalRoll: null });
     const socket = new GameSocket(campaignId);
     set({ socket });
 
@@ -126,6 +138,9 @@ export const useRoom = create<RoomState>((set, get) => ({
         case 'chat.public':
         case 'chat.private':
           set((s) => ({ messages: [...s.messages.slice(-499), toChatMessage(ev)] }));
+          break;
+        case 'dice.request':
+          set({ pendingPhysicalRoll: { expression: ev.payload.expression, label: ev.payload.label, requestId: ev.payload.requestId ?? crypto.randomUUID() } });
           break;
         case 'dice.roll': {
           const m = toChatMessage(ev);
@@ -181,7 +196,7 @@ export const useRoom = create<RoomState>((set, get) => ({
       (s as unknown as { _unsub?: () => void })._unsub?.();
       s.close();
     }
-    set({ socket: null, conn: 'offline', campaignId: null, liveRoll: null });
+    set({ socket: null, conn: 'offline', campaignId: null, liveRoll: null, pendingPhysicalRoll: null });
   },
 
   dismissLiveRoll() {
@@ -209,6 +224,10 @@ export const useRoom = create<RoomState>((set, get) => ({
 
   sendTokenMove(tokenId, x, y) {
     get().socket?.send({ type: 'token.move', payload: { tokenId, x, y } });
+  },
+
+  sendCombatCommand(command) {
+    get().socket?.send({ type: command === 'start' ? 'combat.start' : 'combat.next' });
   },
 
   sendCombat(data) {

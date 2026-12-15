@@ -10,6 +10,7 @@ export type SocketEvent =
   | { type: 'welcome'; payload: { history: unknown[]; state: Record<string, unknown>; presence: unknown[]; you: { userId?: string } } }
   | { type: 'chat.public' | 'chat.private'; payload: Record<string, unknown> }
   | { type: 'dice.roll'; payload: { id: string; ts: number; result: import('./types').DiceRollResult } }
+  | { type: 'dice.request'; payload: { expression: string; label?: string; requestId?: string } }
   | { type: 'presence'; payload: { event: 'join' | 'leave'; userId: string; name: string } }
   | { type: 'state.token' | 'state.fog' | 'state.combat'; payload: { by: string; data: unknown } }
   | { type: 'voice.signal'; payload: { from: string; fromName: string; data: unknown } }

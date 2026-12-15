@@ -1,8 +1,9 @@
 # D&D Online — Multiplayer Virtual Tabletop
 
 A free, browser-based multiplayer Dungeons & Dragons virtual tabletop:
-shared maps with fog of war, physics-driven 3D dice with **server-authoritative**
-results, peer-to-peer voice chat, character sheets, combat tracking and real-time chat.
+shared maps with fog of war, physics-driven 3D dice whose physical top faces determine
+results, peer-to-peer voice chat, ready-to-play character archetypes, character sheets,
+GM tools and real-time chat.
 
 > Original content only. Not affiliated with or endorsed by Wizards of the Coast.
 
@@ -15,8 +16,8 @@ results, peer-to-peer voice chat, character sheets, combat tracking and real-tim
 | Auth + persistent DB | Supabase (PostgreSQL, Auth, Storage, RLS) | Free: 2 projects, 500 MB DB, 50k MAU |
 | Voice | WebRTC mesh (STUN only initially) | Browser-native; TURN addable later |
 
-Game-state flow: clients → Durable Object (authoritative dice, membership checks,
-rate limits) → broadcast to all campaign members. Durable data lives in Supabase
+Game-state flow: clients → Durable Object (membership checks, basic dice-result
+validation, rate limits and persistence) → broadcast to all campaign members. Durable data lives in Supabase
 with Row Level Security; GM-only tables (`gm_notes`) have no player-accessible policies.
 
 See `docs/ARCHITECTURE.md` for the full design.
