@@ -86,7 +86,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
   const sendTokenMove = useRoom((s) => s.sendTokenMove);
   const sendCombatCommand = useRoom((s) => s.sendCombatCommand);
   const tokenEvent = useRoom((s) => s.gameState.token as { tokenId?: string; x?: number; y?: number } | undefined);
-  const combat = useRoom((s) => s.gameState.combat as { combatants?: Combatant[]; round?: number; turn?: number } | undefined);
+  const combat = useRoom((s) => s.gameState.combat as { active?: boolean; combatants?: Combatant[]; round?: number; turn?: number } | undefined);
 
   const refresh = useCallback(async () => {
     const [mapRes, tokenRes, charList] = await Promise.all([
