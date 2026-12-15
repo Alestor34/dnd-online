@@ -57,6 +57,7 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
       <CharacterSheet
         character={viewing}
         isOwner={isOwner}
+        canRoll={isOwner || isGM}
         onSaved={handleSaved}
         onClose={() => setViewing(null)}
       />
