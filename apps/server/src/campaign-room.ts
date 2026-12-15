@@ -538,7 +538,7 @@ export class CampaignRoom {
           `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=hit_points&limit=1`))[0]?.hit_points
         : { current: Number(target.data.hp ?? 1), max: Number(target.data.maxHp ?? target.data.hp ?? 1), temp: Number(target.data.tempHp ?? 0) };
       if (!targetHp) throw new Error('Target hit points not found');
-      let hit = true, natural = 0, attackTotal = 0, damage = 0, finalDamage = 0, healed = 0;
+      let hit = true, natural = 0, attackTotal = 0, damage = 0, finalDamage = 0, healed = 0, critical = false;
       let eventKind = cantrip ? 'spell' : spell!.kind;
       if (cantrip || spell?.kind === 'attack') {
         const attackBonus = abilityMod + prof;
@@ -549,19 +549,20 @@ export class CampaignRoom {
         let targetConditions: ConditionState[] = Array.isArray(target.data.conditions) ? target.data.conditions as ConditionState[] : [];
         let defenses = { resistances: (target.data.resistances ?? []) as DamageType[], vulnerabilities: (target.data.vulnerabilities ?? []) as DamageType[], immunities: (target.data.immunities ?? []) as DamageType[] };
         if (target.character_id) {
-          const t = (await this.supabaseRows<{ armor_class: number; conditions: ConditionState[]; damage_resistances: DamageType[]; damage_vulnerabilities: DamageType[]; damage_immunities: DamageType[] }>('characters',
-            `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=armor_class,conditions,damage_resistances,damage_vulnerabilities,damage_immunities&limit=1`))[0];
-          if (t) { ac = t.armor_class; targetConditions = t.conditions ?? []; defenses = { resistances: t.damage_resistances ?? [], vulnerabilities: t.damage_vulnerabilities ?? [], immunities: t.damage_immunities ?? [] }; }
+          const t = (await this.supabaseRows<{ armor_class: number; concentration: { acBonus?: number; targetId?: string } | null; conditions: ConditionState[]; damage_resistances: DamageType[]; damage_vulnerabilities: DamageType[]; damage_immunities: DamageType[] }>('characters',
+            `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=armor_class,concentration,conditions,damage_resistances,damage_vulnerabilities,damage_immunities&limit=1`))[0];
+          if (t) { ac = t.armor_class + (t.concentration?.targetId === target.id ? Number(t.concentration.acBonus ?? 0) : 0); targetConditions = t.conditions ?? []; defenses = { resistances: t.damage_resistances ?? [], vulnerabilities: t.damage_vulnerabilities ?? [], immunities: t.damage_immunities ?? [] }; }
         }
         const mode = conditionAttackMode(conditions, targetConditions);
         const adjustedAttack = mode === 'normal' ? attack : rollDice(`2d20k${mode === 'advantage' ? 'h' : 'l'}1${attackBonus >= 0 ? '+' : ''}${attackBonus}`, client.userId, client.name);
         natural = adjustedAttack.rolls.find((r) => r.kept !== false)?.value ?? natural;
         attackTotal = adjustedAttack.total;
-        hit = natural === 20 || (natural !== 1 && attackTotal >= ac);
+        critical = natural === 20 || (distance <= 5 && targetConditions.some((c) => c.name === 'paralyzed' || c.name === 'unconscious'));
+        hit = critical || (natural !== 1 && attackTotal >= ac);
         if (hit) {
           const dice = cantrip?.damage ?? spell!.damage!;
           const scaled = cantrip ? (character.level >= 17 ? 4 : character.level >= 11 ? 3 : character.level >= 5 ? 2 : 1) : 1;
-          const dmg = rollDice(`${natural === 20 ? scaled * 2 : scaled}${dice.slice(1)}${cantrip ? '' : ''}`, client.userId, client.name);
+          const dmg = rollDice(`${critical ? scaled * 2 : scaled}${dice.slice(1)}`, client.userId, client.name);
           damage = dmg.total;
           const damageType = cantrip?.damageType ?? spell!.damageType ?? 'force';
           const resolved = resolveDamage(targetHp, damage, damageType, defenses);
@@ -572,11 +573,11 @@ export class CampaignRoom {
       } else if (spell?.kind === 'save') {
         const saveAbility = spell.saveAbility ?? 'wis';
         const targetStats = target.character_id
-          ? (await this.supabaseRows<{ stats: Record<string, number>; saving_throws?: string[] }>('characters',
-            `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,saving_throws&limit=1`))[0]
+          ? (await this.supabaseRows<{ stats: Record<string, number>; saving_throws?: string[]; level: number }>('characters',
+            `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,saving_throws,level&limit=1`))[0]
           : null;
         const targetScore = Number(targetStats?.stats?.[saveAbility] ?? target.data[saveAbility] ?? 10);
-        const saveBonus = abilityModifier(targetScore);
+        const saveBonus = abilityModifier(targetScore) + (targetStats?.saving_throws?.includes(saveAbility) ? proficiencyBonus(targetStats.level) : 0);
         const save = rollDice(`1d20${saveBonus >= 0 ? '+' : ''}${saveBonus}`, client.userId, client.name);
         natural = save.rolls[0]?.value ?? 0; attackTotal = save.total;
         const dc = 8 + prof + abilityMod;
@@ -630,7 +631,7 @@ export class CampaignRoom {
       }
       const nextCombatants = combat.combatants.map((c: Record<string, any>) => c.id === actor.id
         ? (spell?.name === 'Shield of Faith' ? { ...c, bonusActionUsed: true } : { ...c, actionUsed: true }) : c);
-      const event = { id: crypto.randomUUID(), kind: cantrip ? 'spell' : eventKind, actorId: token.id, targetId: target.id, spell: cantrip?.name ?? spell!.name, hit, natural, attackTotal, damage, finalDamage, healed, targetHp, ts: Date.now() };
+      const event = { id: crypto.randomUUID(), kind: cantrip ? 'spell' : eventKind, actorId: token.id, targetId: target.id, spell: cantrip?.name ?? spell!.name, hit, critical, natural, attackTotal, damage, finalDamage, healed, targetHp, ts: Date.now() };
       await this.writeCombatState({ ...combat, combatants: nextCombatants, events: [...(combat.events ?? []).slice(-49), event], log: [...(combat.log ?? []), { id: event.id, text: `${token.name} casts ${cantrip?.name ?? spell!.name}: ${spell?.kind === 'heal' ? `heals ${target.name} for ${healed} HP` : hit ? 'succeeds' : 'fails'}.`, ts: event.ts }].slice(-100) }, client.userId);
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Spell failed' } }); }
   }
