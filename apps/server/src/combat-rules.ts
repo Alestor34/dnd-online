@@ -66,12 +66,17 @@ export function addCondition(conditions: ConditionState[], next: ConditionState)
 export function tickConditions(conditions: ConditionState[]): ConditionState[] {
   return conditions.flatMap((c) => c.remainingRounds === undefined ? [c] : c.remainingRounds <= 1 ? [] : [{ ...c, remainingRounds: c.remainingRounds - 1 }]);
 }
-export function conditionAttackMode(conditions: ConditionState[], targetConditions: ConditionState[]): 'advantage' | 'disadvantage' | 'normal' {
-  const names = new Set(conditions.map((c) => c.name));
+export function conditionAttackMode(attackerConditions: ConditionState[], targetConditions: ConditionState[], melee = true): 'advantage' | 'disadvantage' | 'normal' {
+  const attacker = new Set(attackerConditions.map((c) => c.name));
   const target = new Set(targetConditions.map((c) => c.name));
-  if (names.has('blinded') || names.has('frightened') || names.has('poisoned') || names.has('restrained') || names.has('prone') || names.has('stunned') || names.has('paralyzed') || names.has('unconscious')) return 'disadvantage';
-  if (target.has('blinded') || target.has('restrained') || target.has('stunned') || target.has('paralyzed') || target.has('unconscious') || target.has('prone') || target.has('invisible')) return 'advantage';
-  return 'normal';
+  const advantage = attacker.has('invisible') || target.has('blinded') || target.has('restrained')
+    || target.has('stunned') || target.has('paralyzed') || target.has('unconscious')
+    || (melee && target.has('prone'));
+  const disadvantage = attacker.has('blinded') || attacker.has('frightened') || attacker.has('poisoned')
+    || attacker.has('restrained') || attacker.has('prone') || target.has('invisible')
+    || (!melee && target.has('prone'));
+  if (advantage === disadvantage) return 'normal';
+  return advantage ? 'advantage' : 'disadvantage';
 }
 export function canTakeActions(conditions: ConditionState[]): boolean {
   return !conditions.some((c) => ['incapacitated','paralyzed','petrified','stunned','unconscious'].includes(c.name));
