@@ -72,7 +72,7 @@ export default {
 
       try {
         const auth = request.headers.get('Authorization') ?? '';
-        const token = auth.replace(/^Bearer\\s+/i, '');
+        const token = auth.replace(/^Bearer\s+/i, '');
         if (!token) return json({ error: 'Authentication required' }, 401, env);
         const authRes = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
           headers: { Authorization: `Bearer ${token}`, apikey: env.SUPABASE_SERVICE_ROLE_KEY },
