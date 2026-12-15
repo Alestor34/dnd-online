@@ -25,7 +25,7 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
 
   async function reload() {
     try {
-      const [party, activeId] = await Promise.all([listCharacters(campaignId), getActiveCharacterId(campaignId)]);
+      const [party, activeId] = await Promise.all([listCharacters(campaignId), getActiveCharacterId(campaignId, userId)]);
       setCharacters(party);
       setActiveCharacterId(activeId);
       setError(null);
