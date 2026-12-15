@@ -2,7 +2,7 @@
 
 export interface DiceRollResult {
   expression: string;
-  rolls: { die: number; sides: number; value: number }[];
+  rolls: { die: number; sides: number; value: number; kept?: boolean }[];
   modifier: number;
   total: number;
   rollerId: string;
