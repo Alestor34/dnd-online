@@ -49,7 +49,7 @@ interface RoomState {
   sendCombat: (data: unknown) => void;
   sendCombatCommand: (command: 'start' | 'next') => void;
   sendCombatAction: (action: 'attack' | 'cast', payload: { targetId?: string; weapon?: string; spell?: string }) => void;
-  sendCombatCondition: (payload: { targetId: string; condition: string; remove?: boolean; rounds?: number }) => void;
+  sendCombatCondition: (payload: { targetId: string; condition: string; remove?: boolean; rounds?: number; level?: number }) => void;
   sendCombatTerrain: (x: number, y: number) => void;
   sendCombatLongRest: () => void;
   sendTokenMove: (tokenId: string, x: number, y: number) => void;
