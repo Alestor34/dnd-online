@@ -553,7 +553,7 @@ export class CampaignRoom {
             `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=armor_class,concentration,conditions,damage_resistances,damage_vulnerabilities,damage_immunities&limit=1`))[0];
           if (t) { ac = t.armor_class + (t.concentration?.targetId === target.id ? Number(t.concentration.acBonus ?? 0) : 0); targetConditions = t.conditions ?? []; defenses = { resistances: t.damage_resistances ?? [], vulnerabilities: t.damage_vulnerabilities ?? [], immunities: t.damage_immunities ?? [] }; }
         }
-        const mode = conditionAttackMode(conditions, targetConditions);
+        const mode = conditionAttackMode(conditions, targetConditions, distance <= 5);
         const adjustedAttack = mode === 'normal' ? attack : rollDice(`2d20k${mode === 'advantage' ? 'h' : 'l'}1${attackBonus >= 0 ? '+' : ''}${attackBonus}`, client.userId, client.name);
         natural = adjustedAttack.rolls.find((r) => r.kept !== false)?.value ?? natural;
         attackTotal = adjustedAttack.total;
