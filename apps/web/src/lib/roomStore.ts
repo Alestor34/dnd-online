@@ -42,6 +42,7 @@ interface RoomState {
   sendChat: (text: string, to?: string | null) => void;
   sendRoll: (expression: string) => void;
   sendAbility: (mode: 'normal' | 'advantage' | 'disadvantage', modifier: number) => void;
+  sendCharacterCheck: (characterId: string, skill?: string, ability?: string, mode?: 'normal' | 'advantage' | 'disadvantage') => void;
   sendCombat: (data: unknown) => void;
   sendVoiceSignal: (to: string | null, data: unknown) => void;
   setVoiceListener: (fn: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null) => void;
@@ -199,6 +200,10 @@ export const useRoom = create<RoomState>((set, get) => ({
   sendAbility(mode, modifier) {
     // Ability check: the server computes 1d20+mod, or 2d20 keeping one side.
     get().socket?.send({ type: 'dice.roll', payload: { ability: mode, abilityMod: modifier } });
+  },
+
+  sendCharacterCheck(characterId, skill, ability, mode = 'normal') {
+    get().socket?.send({ type: 'game.check', payload: { characterId, skill, ability, mode } });
   },
 
   sendCombat(data) {
