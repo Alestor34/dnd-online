@@ -31,6 +31,7 @@ export interface Character {
   biography: string;
   history: unknown[];
   is_private: boolean;
+  saving_throws?: string[];
 }
 
 export interface Campaign {
