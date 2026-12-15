@@ -36,7 +36,7 @@ interface RoomState {
   socket: GameSocket | null;
   voiceListener: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null;
   liveRoll: { id: string; result: DiceRollResult } | null;
-  pendingPhysicalRoll: { expression: string } | null;
+  pendingPhysicalRoll: { expression: string; label?: string } | null;
   submitPhysicalRoll: (rolls: DiceRollResult['rolls']) => void;
   cancelPhysicalRoll: () => void;
   dismissLiveRoll: () => void;
@@ -92,7 +92,7 @@ export const useRoom = create<RoomState>((set, get) => ({
   submitPhysicalRoll(rolls) {
     const pending = get().pendingPhysicalRoll;
     if (!pending) return;
-    get().socket?.send({ type: 'dice.result', payload: { expression: pending.expression, rolls } });
+    get().socket?.send({ type: 'dice.result', payload: { expression: pending.expression, label: pending.label, rolls } });
     set({ pendingPhysicalRoll: null });
   },
 
@@ -139,7 +139,7 @@ export const useRoom = create<RoomState>((set, get) => ({
           set((s) => ({ messages: [...s.messages.slice(-499), toChatMessage(ev)] }));
           break;
         case 'dice.request':
-          set({ pendingPhysicalRoll: { expression: ev.payload.expression } });
+          set({ pendingPhysicalRoll: { expression: ev.payload.expression, label: ev.payload.label } });
           break;
         case 'dice.roll': {
           const m = toChatMessage(ev);
