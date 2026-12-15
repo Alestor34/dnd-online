@@ -385,7 +385,9 @@ export class CampaignRoom {
       // Keep character ownership/proficiency calculation on the server, while
       // letting the player's actual physical dice determine the d20 face.
       const template = rollDice(expression, client.userId, client.name);
-      if (!template.rolls.length) {
+      // Dice without a matching 3D model (or flat numeric rolls) keep the
+      // normal server roll path instead of leaving the browser waiting.
+      if (!template.rolls.length || template.rolls.some((die) => die.sides !== 100 && ![4, 6, 8, 10, 12, 20].includes(die.sides))) {
         const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...template }, ts: template.timestamp };
         this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
         this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result: template } });
