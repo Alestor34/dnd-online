@@ -514,8 +514,8 @@ export class CampaignRoom {
       this.sendTo(client.ws, { type: 'error', payload: { message: 'Invalid token move' } }); return;
     }
     try {
-      const rows = await this.supabaseRows<{ id: string; character_id: string | null; kind: string; map_id: string }>(
-        'tokens', `id=eq.${encodeURIComponent(tokenId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,character_id,kind,map_id&limit=1`,
+      const rows = await this.supabaseRows<{ id: string; character_id: string | null; kind: string; map_id: string; x: number; y: number; data: Record<string, unknown> }>(
+        'tokens', `id=eq.${encodeURIComponent(tokenId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,character_id,kind,map_id,x,y,data&limit=1`,
       );
       const token = rows[0];
       if (!token) { this.sendTo(client.ws, { type: 'error', payload: { message: 'Token not found in this campaign' } }); return; }
@@ -533,6 +533,24 @@ export class CampaignRoom {
       const map = maps[0];
       if (!map || !map.is_active || x < 0 || y < 0 || x >= map.cells_wide || y >= map.cells_high) {
         this.sendTo(client.ws, { type: 'error', payload: { message: 'Token position is outside the active map' } }); return;
+      }
+      const combat = await this.readCombatState();
+      if (combat?.active) {
+        const actor = combat.combatants?.[combat.turn ?? 0];
+        if (!actor || actor.id !== tokenId) { this.sendTo(client.ws, { type: 'error', payload: { message: 'It is not this creature’s turn' } }); return; }
+        let speed = Number(token.data?.speed ?? 30);
+        if (token.character_id) {
+          const chars = await this.supabaseRows<{ speed: number }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=speed&limit=1`);
+          if (chars[0]) speed = Number(chars[0].speed);
+        }
+        const used = Number(actor.movementUsed ?? 0);
+        const spent = gridDistanceFeet(Number(token.x), Number(token.y), x, y, 5);
+        if (used + spent > Math.max(0, speed)) {
+          this.sendTo(client.ws, { type: 'error', payload: { message: `Movement exceeds remaining Speed (${Math.max(0, speed - used)} ft)` } }); return;
+        }
+        actor.movementUsed = used + spent;
+        combat.combatants[combat.turn ?? 0] = actor;
+        await this.writeCombatState(combat, client.userId);
       }
       const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(tokenId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
         method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
