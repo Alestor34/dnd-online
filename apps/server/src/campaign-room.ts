@@ -721,22 +721,67 @@ export class CampaignRoom {
       if (!map || !map.is_active || x < 0 || y < 0 || x >= map.cells_wide || y >= map.cells_high) {
         this.sendTo(client.ws, { type: 'error', payload: { message: 'Token position is outside the active map' } }); return;
       }
-      const combat = await this.readCombatState();
+      let combat = await this.readCombatState();
       if (combat?.active) {
         const actor = combat.combatants?.[combat.turn ?? 0];
         if (!actor || actor.id !== tokenId) { this.sendTo(client.ws, { type: 'error', payload: { message: 'It is not this creature’s turn' } }); return; }
         let speed = Number(token.data?.speed ?? 30);
+        let conditions: ConditionState[] = Array.isArray(token.data?.conditions) ? token.data.conditions as ConditionState[] : [];
         if (token.character_id) {
-          const chars = await this.supabaseRows<{ speed: number }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=speed&limit=1`);
-          if (chars[0]) speed = Number(chars[0].speed);
+          const chars = await this.supabaseRows<{ speed: number; conditions: ConditionState[] }>('characters',
+            `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=speed,conditions&limit=1`);
+          if (chars[0]) { speed = Number(chars[0].speed); conditions = chars[0].conditions ?? []; }
         }
+        speed = movementSpeed(speed, conditions);
         const used = Number(actor.movementUsed ?? 0);
-        const spent = gridDistanceFeet(Number(token.x), Number(token.y), x, y, 5);
-        if (used + spent > Math.max(0, speed)) {
-          this.sendTo(client.ws, { type: 'error', payload: { message: `Movement exceeds remaining Speed (${Math.max(0, speed - used)} ft)` } }); return;
-        }
-        actor.movementUsed = used + spent;
+        const allTokens = await this.supabaseRows<{ id: string; x: number; y: number; kind: string; character_id: string | null; name: string; data: Record<string, unknown> }>('tokens',
+          `campaign_id=eq.${encodeURIComponent(client.campaignId)}&map_id=eq.${encodeURIComponent(token.map_id)}&select=id,x,y,kind,character_id,name,data`);
+        const occupied = new Set(allTokens.filter((t) => t.id !== tokenId).map((t) => `${Number(t.x)},${Number(t.y)}`));
+        const blocked = new Set<string>((combat.terrain?.blocked ?? []) as string[]);
+        const path = findGridPath({ x: Number(token.x), y: Number(token.y) }, { x, y }, map.cells_wide, map.cells_high, blocked, occupied, Math.max(0, speed - used), 5);
+        if (!path) { this.sendTo(client.ws, { type: 'error', payload: { message: 'No legal path within remaining movement. Obstacles and occupied squares block movement.' } }); return; }
+        actor.movementUsed = used + path.costFeet;
         combat.combatants[combat.turn ?? 0] = actor;
+
+        // Leaving an enemy's reach provokes one reaction attack per enemy.
+        const moverTeam = String(token.data?.team ?? (token.kind === 'pc' ? 'party' : 'hostile'));
+        for (const enemy of allTokens) {
+          if (enemy.id === tokenId) continue;
+          const enemyTeam = String(enemy.data?.team ?? (enemy.kind === 'pc' ? 'party' : 'hostile'));
+          if (enemyTeam === moverTeam) continue;
+          const enemyCombatant = combat.combatants.find((c: Record<string, any>) => c.id === enemy.id);
+          if (!enemyCombatant || enemyCombatant.reactionUsed) continue;
+          if (!opportunityAttackProvoked({ x: Number(token.x), y: Number(token.y) }, { x, y }, { x: Number(enemy.x), y: Number(enemy.y) }, Number(enemy.data?.reach ?? 5), 5)) continue;
+          enemyCombatant.reactionUsed = true;
+          let attackBonus = abilityModifier(Number(enemy.data?.str ?? 12)) + Number(enemy.data?.proficiency ?? 2);
+          let targetAC = Number(token.data?.ac ?? 10);
+          let targetHp = { current: Number(token.data?.hp ?? 1), max: Number(token.data?.maxHp ?? token.data?.hp ?? 1), temp: Number(token.data?.tempHp ?? 0) };
+          let targetDefenses = { resistances: (token.data?.resistances ?? []) as DamageType[], vulnerabilities: (token.data?.vulnerabilities ?? []) as DamageType[], immunities: (token.data?.immunities ?? []) as DamageType[] };
+          if (token.character_id) {
+            const c = (await this.supabaseRows<{ stats: Record<string, number>; level: number; armor_class: number; hit_points: { current: number; max: number; temp: number }; damage_resistances: DamageType[]; damage_vulnerabilities: DamageType[]; damage_immunities: DamageType[] }>('characters',
+              `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,level,armor_class,hit_points,damage_resistances,damage_vulnerabilities,damage_immunities&limit=1`))[0];
+            if (c) { targetAC = c.armor_class; targetHp = c.hit_points; targetDefenses = { resistances: c.damage_resistances ?? [], vulnerabilities: c.damage_vulnerabilities ?? [], immunities: c.damage_immunities ?? [] }; }
+          }
+          if (enemy.character_id) {
+            const c = (await this.supabaseRows<{ stats: Record<string, number>; level: number }>('characters',
+              `id=eq.${encodeURIComponent(enemy.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,level&limit=1`))[0];
+            if (c) attackBonus = abilityModifier(Number(c.stats.str)) + proficiencyBonus(c.level);
+          }
+          const attack = rollDice(`1d20${attackBonus >= 0 ? '+' : ''}${attackBonus}`, client.userId, client.name);
+          const natural = attack.rolls[0]?.value ?? 0;
+          let damage = 0;
+          if (natural === 20 || (natural !== 1 && attack.total >= targetAC)) {
+            const dmg = rollDice(natural === 20 ? '2d6' : '1d6', client.userId, client.name);
+            damage = dmg.total;
+            const resolved = resolveDamage(targetHp, damage, 'slashing', targetDefenses);
+            targetHp = resolved.hitPoints;
+            await this.persistTargetHp(client.campaignId, token, targetHp);
+            await this.checkConcentrationAfterDamage(client, token, resolved.finalDamage);
+          }
+          const reactionEvent = { id: crypto.randomUUID(), kind: 'opportunity-attack', actorId: enemy.id, targetId: tokenId, hit: damage > 0, damage, ts: Date.now() };
+          combat.events = [...(combat.events ?? []).slice(-49), reactionEvent];
+          combat.log = [...(combat.log ?? []), { id: reactionEvent.id, text: `${enemy.name} makes an opportunity attack against ${token.name}${damage ? ` for ${damage} damage` : ' and misses'}.`, ts: reactionEvent.ts }].slice(-100);
+        }
       }
       const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(tokenId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
         method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
