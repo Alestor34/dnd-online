@@ -3,6 +3,7 @@ import type { Character } from '../lib/types';
 import { STAT_KEYS, statLabel } from '../lib/types';
 import { createCharacter, emptyCharacter, type CharacterInput } from '../lib/characters';
 import CharacterModel from './CharacterModel';
+import { CHARACTER_PRESETS } from '../lib/characterPresets';
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
@@ -15,8 +16,17 @@ interface Props {
 
 export default function CharacterCreator({ campaignId, userId, onCreated, onClose }: Props) {
   const [input, setInput] = useState<CharacterInput>(emptyCharacter());
+  const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  function applyPreset(id: string) {
+    const preset = CHARACTER_PRESETS.find((item) => item.id === id);
+    if (!preset) return;
+    setInput({ ...preset.input });
+    setSelectedPreset(id);
+    setError(null);
+  }
 
   function set<K extends keyof CharacterInput>(key: K, value: CharacterInput[K]) {
     setInput((prev) => ({ ...prev, [key]: value }));
@@ -56,8 +66,25 @@ export default function CharacterCreator({ campaignId, userId, onCreated, onClos
 
   return (
     <form onSubmit={submit} className="panel p-5 max-w-2xl mx-auto w-full fade-in-up">
-      <h2 className="font-display text-gold text-xl mb-4">Forge a Character</h2>
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div><h2 className="font-display text-gold text-xl">Create your character</h2><p className="text-xs text-parchment-dim mt-1">Start with a ready-made hero, then customize anything.</p></div>
+        <button type="button" className="btn-ghost text-xs px-3 py-1" onClick={onClose}>← Back</button>
+      </div>
 
+      <section className="mb-5">
+        <div className="flex items-center justify-between gap-2 mb-2"><h3 className="font-display text-gold text-sm">Choose an archetype</h3><span className="text-[10px] text-parchment-dim">Level 1 · editable</span></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {CHARACTER_PRESETS.map((preset) => (
+            <button type="button" key={preset.id} onClick={() => applyPreset(preset.id)}
+              className={`text-left rounded-lg border p-3 transition-all ${selectedPreset === preset.id ? 'border-gold bg-gold/10 shadow-[0_0_16px_rgba(201,162,39,.12)]' : 'border-gold/15 bg-black/20 hover:border-gold/50 hover:bg-white/[.03]'}`}>
+              <div className="flex items-center gap-2 mb-1"><span className="text-2xl">{preset.icon}</span><span className="min-w-0"><span className="block text-sm font-display text-parchment">{preset.title}</span><span className="block text-[10px]" style={{ color: preset.accent }}>{preset.role}</span></span>{selectedPreset === preset.id && <span className="ml-auto text-gold text-xs">✓</span>}</div>
+              <p className="text-[11px] leading-relaxed text-parchment-dim">{preset.summary}</p>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <div className="flex items-center justify-between gap-2 mb-2"><h3 className="font-display text-gold text-sm">Personal details</h3><span className="text-[10px] text-parchment-dim">All fields can be changed</span></div>
       <div className="grid gap-3 sm:grid-cols-2 mb-4">
         <input className="input-rune" placeholder="Character name *" value={input.name} onChange={(e) => set('name', e.target.value)} maxLength={60} required />
         <input className="input-rune" placeholder="Race / species" value={input.race} onChange={(e) => set('race', e.target.value)} maxLength={40} />
@@ -74,8 +101,8 @@ export default function CharacterCreator({ campaignId, userId, onCreated, onClos
       <div className="flex items-center justify-between mb-2">
         <h3 className="font-display text-gold text-sm">Ability Scores</h3>
         <div className="flex gap-2">
-          <button type="button" className="btn-ghost text-xs px-2 py-1" onClick={applyStandardArray}>Standard Array</button>
-          <span className="text-xs text-parchment-dim self-center">({totalPoints} pts over 8)</span>
+          <button type="button" className="btn-ghost text-xs px-2 py-1" onClick={applyStandardArray}>Use Standard Array</button>
+          <span className="text-xs text-parchment-dim self-center">({totalPoints} points above 8)</span>
         </div>
       </div>
       <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-4">
@@ -101,6 +128,17 @@ export default function CharacterCreator({ campaignId, userId, onCreated, onClos
         </label>
         <label className="text-parchment-dim">Speed (ft)
           <input type="number" className="input-rune mt-1" value={input.speed} onChange={(e) => set('speed', parseInt(e.target.value, 10) || 0)} />
+        </label>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 text-sm">
+        <label className="text-parchment-dim">Spells / special abilities <span className="text-[10px]">(one per line)</span>
+          <textarea className="input-rune mt-1 min-h-20" value={input.spells.map((v) => typeof v === 'string' ? v : String((v as { name?: string }).name ?? '')).join('\n')}
+            onChange={(e) => set('spells', e.target.value.split('\n').map((name) => name.trim()).filter(Boolean).map((name) => ({ name, level: 0, prepared: true })))} placeholder="Add abilities or spells…" />
+        </label>
+        <label className="text-parchment-dim">Travel gear <span className="text-[10px]">(one per line)</span>
+          <textarea className="input-rune mt-1 min-h-20" value={input.equipment.map((v) => typeof v === 'string' ? v : String((v as { name?: string }).name ?? '')).join('\n')}
+            onChange={(e) => set('equipment', e.target.value.split('\n').map((name) => name.trim()).filter(Boolean).map((name) => ({ name, quantity: 1 })))} placeholder="Add useful gear…" />
         </label>
       </div>
 
