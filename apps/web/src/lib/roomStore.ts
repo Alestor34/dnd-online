@@ -86,6 +86,13 @@ export const useRoom = create<RoomState>((set, get) => ({
   socket: null,
   voiceListener: null,
   liveRoll: null,
+  pendingPhysicalRoll: null,
+  submitPhysicalRoll(rolls) {
+    const pending = get().pendingPhysicalRoll;
+    if (!pending) return;
+    get().socket?.send({ type: 'dice.result', payload: { expression: pending.expression, rolls } });
+    set({ pendingPhysicalRoll: null });
+  },
 
   async connect(campaignId) {
     get().disconnect();
