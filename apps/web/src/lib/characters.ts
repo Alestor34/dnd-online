@@ -40,6 +40,7 @@ export interface CharacterInput {
   armor_class: number;
   speed: number;
   skills: { key: string; proficient: boolean }[];
+  saving_throws?: string[];
   biography: string;
   portrait_url?: string | null;
 }
