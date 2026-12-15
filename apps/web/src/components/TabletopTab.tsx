@@ -20,6 +20,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
   const [error, setError] = useState('');
   const sendTokenMove = useRoom((s) => s.sendTokenMove);
   const tokenEvent = useRoom((s) => s.gameState.token as { tokenId?: string; x?: number; y?: number } | undefined);
+  const combat = useRoom((s) => s.gameState.combat as { combatants?: Array<{ id: string; name: string; init: number | null }>; round?: number; turn?: number } | undefined);
 
   const refresh = useCallback(async () => {
     const [mapRes, tokenRes, charList] = await Promise.all([
@@ -144,6 +145,22 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
           </div>
         </div>
       )}
+      {combat?.combatants?.length ? (
+        <section className="panel-inset p-3">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="font-display text-gold text-sm">Combat order</h3>
+            <span className="text-[10px] text-parchment-dim">Round {combat.round ?? 1}</span>
+          </div>
+          <ol className="grid gap-1 sm:grid-cols-2">
+            {[...combat.combatants].sort((a, b) => (b.init ?? -999) - (a.init ?? -999)).map((entry, index) => (
+              <li key={entry.id} className={`flex items-center gap-2 rounded px-2 py-1 text-xs ${index === (combat.turn ?? 0) ? 'bg-gold/15 text-gold' : 'text-parchment-dim'}`}>
+                <span className="w-5 text-center">{index + 1}.</span><span className="flex-1">{entry.name}</span><span>{entry.init ?? '—'}</span>
+                {index === (combat.turn ?? 0) && <span className="text-[9px] uppercase">Current</span>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
       <div className="panel-inset p-3">
         <h3 className="font-display text-gold text-sm mb-2">Tokens</h3>
         <div className="flex flex-wrap gap-2">
