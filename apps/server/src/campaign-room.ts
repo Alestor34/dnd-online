@@ -221,13 +221,11 @@ export class CampaignRoom {
         await this.handleCharacterCheck(client, msg.payload as { characterId?: string; skill?: string; ability?: string; mode?: 'normal' | 'advantage' | 'disadvantage'; kind?: 'skill' | 'ability' | 'save' });
         break;
       case 'fog.reveal':
-        if (!client.isGM) { this.sendTo(ws, { type: 'error', payload: { message: 'GM only' } }); return; }
-        await this.handleStateUpdate(client, 'fog', msg.payload);
+      case 'combat.update': {
+        if (!await this.hasCurrentGMRole(client)) { this.sendTo(ws, { type: 'error', payload: { message: 'GM permission required' } }); return; }
+        await this.handleStateUpdate(client, msg.type === 'fog.reveal' ? 'fog' : 'combat', msg.payload);
         break;
-      case 'combat.update':
-        if (!client.isGM) { this.sendTo(ws, { type: 'error', payload: { message: 'GM only' } }); return; }
-        await this.handleStateUpdate(client, 'combat', msg.payload);
-        break;
+      }
       case 'voice.signal':
         // Relay WebRTC SDP/ICE to a specific peer (or everyone for offers).
         this.relayVoice(client, msg.payload as { to?: string; data: unknown });
@@ -276,6 +274,11 @@ export class CampaignRoom {
     return [...this.clients.values()];
   }
 
+  private async hasCurrentGMRole(client: Client): Promise<boolean> {
+    const rows = await this.supabaseRows<{ role: string }>('campaign_members', `campaign_id=eq.${encodeURIComponent(client.campaignId)}&user_id=eq.${encodeURIComponent(client.userId)}&select=role&limit=1`);
+    return rows[0]?.role === 'gm';
+  }
+
   private async supabaseRows<T>(table: string, query: string): Promise<T[]> {
     const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/${table}?${query}`, {
       headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}` },
@@ -287,7 +290,7 @@ export class CampaignRoom {
   private async handleTokenMove(client: Client, payload: { tokenId?: string; id?: string; x?: number; y?: number }) {
     const tokenId = String(payload?.tokenId ?? payload?.id ?? '');
     const x = Number(payload?.x), y = Number(payload?.y);
-    if (!/^[0-9a-f-]{36}$/i.test(tokenId) || !Number.isFinite(x) || !Number.isFinite(y)) {
+    if (!/^[0-9a-f-]{36}$/i.test(tokenId) || !Number.isInteger(x) || !Number.isInteger(y)) {
       this.sendTo(client.ws, { type: 'error', payload: { message: 'Invalid token move' } }); return;
     }
     try {
@@ -296,18 +299,19 @@ export class CampaignRoom {
       );
       const token = rows[0];
       if (!token) { this.sendTo(client.ws, { type: 'error', payload: { message: 'Token not found in this campaign' } }); return; }
-      if (!client.isGM) {
+      const isGM = await this.hasCurrentGMRole(client);
+      if (!isGM) {
         if (token.kind !== 'pc' || !token.character_id) { this.sendTo(client.ws, { type: 'error', payload: { message: 'Only the GM can move NPC and monster tokens' } }); return; }
         const owners = await this.supabaseRows<{ owner_id: string }>(
           'characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id&limit=1`,
         );
         if (owners[0]?.owner_id !== client.userId) { this.sendTo(client.ws, { type: 'error', payload: { message: 'You can only move your own character token' } }); return; }
       }
-      const maps = await this.supabaseRows<{ cells_wide: number; cells_high: number }>(
-        'maps', `id=eq.${encodeURIComponent(token.map_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=cells_wide,cells_high&limit=1`,
+      const maps = await this.supabaseRows<{ cells_wide: number; cells_high: number; is_active: boolean }>(
+        'maps', `id=eq.${encodeURIComponent(token.map_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=cells_wide,cells_high,is_active&limit=1`,
       );
       const map = maps[0];
-      if (!map || x < 0 || y < 0 || x >= map.cells_wide || y >= map.cells_high) {
+      if (!map || !map.is_active || x < 0 || y < 0 || x >= map.cells_wide || y >= map.cells_high) {
         this.sendTo(client.ws, { type: 'error', payload: { message: 'Token position is outside the active map' } }); return;
       }
       const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(tokenId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
@@ -344,7 +348,8 @@ export class CampaignRoom {
         'characters', `id=eq.${encodeURIComponent(characterId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id,level,stats,skills,saving_throws,name&limit=1`,
       );
       const character = rows[0];
-      if (!character || (!client.isGM && character.owner_id !== client.userId)) {
+      const isGM = await this.hasCurrentGMRole(client);
+      if (!character || (!isGM && character.owner_id !== client.userId)) {
         this.sendTo(client.ws, { type: 'error', payload: { message: 'You can only roll checks for your own character' } }); return;
       }
       const score = Number(character.stats?.[stat]);
