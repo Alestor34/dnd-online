@@ -4,10 +4,12 @@ import { STAT_KEYS, statLabel } from '../lib/types';
 import { derived, updateCharacter } from '../lib/characters';
 import { supabase } from '../lib/supabase';
 import CharacterModel from './CharacterModel';
+import { useRoom } from '../lib/roomStore';
 
 interface Props {
   character: Character;
   isOwner: boolean;
+  canRoll?: boolean;
   onSaved: (c: Character) => void;
   onClose: () => void;
 }
@@ -16,7 +18,8 @@ interface Props {
  * Editable character sheet with debounced autosave (800ms after last edit).
  * Owners edit everything; non-owners get a read-only view.
  */
-export default function CharacterSheet({ character, isOwner, onSaved, onClose }: Props) {
+export default function CharacterSheet({ character, isOwner, canRoll = isOwner, onSaved, onClose }: Props) {
+  const sendCharacterCheck = useRoom((s) => s.sendCharacterCheck);
   const [draft, setDraft] = useState<Character>(character);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [hpDelta, setHpDelta] = useState('');
@@ -144,6 +147,7 @@ export default function CharacterSheet({ character, isOwner, onSaved, onClose }:
               () => patch({ stats: { ...draft.stats, [k]: Math.max(1, draft.stats[k] - 1) } }),
               () => patch({ stats: { ...draft.stats, [k]: Math.min(20, draft.stats[k] + 1) } }),
             )}
+            {canRoll && <button className="mt-1 text-[10px] text-gold hover:text-gold-bright" onClick={() => sendCharacterCheck(draft.id, undefined, k)}>Check</button>}
           </div>
         ))}
       </div>
@@ -226,7 +230,10 @@ export default function CharacterSheet({ character, isOwner, onSaved, onClose }:
                 )}
                 <span className={s.proficient ? 'text-parchment' : 'text-parchment-dim'}>{s.label}</span>
               </span>
-              <span className={s.proficient ? 'text-gold-bright font-display' : 'text-parchment-dim'}>{s.bonus >= 0 ? '+' : ''}{s.bonus}</span>
+              <span className="flex items-center gap-2">
+                <span className={s.proficient ? 'text-gold-bright font-display' : 'text-parchment-dim'}>{s.bonus >= 0 ? '+' : ''}{s.bonus}</span>
+                {canRoll && <button className="text-[10px] text-gold hover:text-gold-bright" onClick={() => sendCharacterCheck(draft.id, s.key)}>Roll</button>}
+              </span>
             </label>
           ))}
         </div>
