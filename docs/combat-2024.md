@@ -5,7 +5,7 @@ The encounter engine runs combat mutations on the CampaignRoom server. The brows
 ## Included mechanics
 
 - Initiative order and turn/round progression.
-- Action and Bonus Action usage, movement budget, and per-round reactions.
+- Action and Bonus Action usage, movement budget, and per-round reactions; Dash, Disengage, and Dodge actions.
 - Grid pathfinding around GM-placed blocked cells; occupied squares and blocked corners prevent movement.
 - Opportunity attacks when a hostile combatant leaves a creature's reach, subject to reaction availability and incapacitating conditions.
 - Weapon attacks with the supported tabletop weapon set, attack rolls, critical hits, AC, temporary HP, and damage type defenses.
