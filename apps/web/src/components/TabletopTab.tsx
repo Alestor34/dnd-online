@@ -78,26 +78,47 @@ function BoardToken({ token, character, selected, onSelect }: {
 
 function CombatProjectile({ event, tokens, width, height }: { event?: CombatEvent; tokens: GameToken[]; width: number; height: number }) {
   const ref = useRef<Group>(null);
+  const impactRef = useRef<Group>(null);
   const from = tokens.find((t) => t.id === event?.actorId);
   const to = tokens.find((t) => t.id === event?.targetId);
   useFrame(() => {
-    if (!ref.current || !event || !from || !to) return;
+    if (!event || !from || !to) return;
     const elapsed = Math.max(0, (Date.now() - event.ts) / 1000);
-    if (elapsed > 0.9) { ref.current.visible = false; return; }
-    ref.current.visible = true;
-    const t = Math.min(1, elapsed / 0.65);
     const sx = from.x - (width - 1) / 2, sz = from.y - (height - 1) / 2;
     const tx = to.x - (width - 1) / 2, tz = to.y - (height - 1) / 2;
-    ref.current.position.set(sx + (tx - sx) * t, 0.45 + Math.sin(t * Math.PI) * 1.4, sz + (tz - sz) * t);
-    ref.current.scale.setScalar(0.7 + Math.sin(t * Math.PI) * 0.5);
+    if (ref.current) {
+      if (elapsed > 0.68) ref.current.visible = false;
+      else {
+        ref.current.visible = true;
+        const t = Math.min(1, elapsed / 0.62);
+        ref.current.position.set(sx + (tx - sx) * t, 0.45 + Math.sin(t * Math.PI) * 1.4, sz + (tz - sz) * t);
+        ref.current.scale.setScalar(0.7 + Math.sin(t * Math.PI) * 0.5);
+      }
+    }
+    if (impactRef.current) {
+      const active = elapsed >= 0.58 && elapsed <= 1.05;
+      impactRef.current.visible = active;
+      if (active) {
+        const t = (elapsed - 0.58) / 0.47;
+        impactRef.current.position.set(tx, 0.22, tz);
+        impactRef.current.scale.setScalar(0.35 + t * 1.5);
+      }
+    }
   });
   if (!event || !from || !to) return null;
-  const color = event.kind.includes('spell') || event.kind === 'auto' ? '#70c8ff' : event.kind === 'opportunity-attack' ? '#ff8b55' : '#f5d46d';
-  return <group ref={ref}>
-    <mesh><icosahedronGeometry args={[0.22, 1]} /><meshBasicMaterial color={color} toneMapped={false} /></mesh>
-    <mesh rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.34, 0.035, 8, 24]} /><meshBasicMaterial color={color} transparent opacity={0.75} /></mesh>
-  </group>;
+  const color = event.hit === false ? '#e46b58' : event.kind.includes('spell') || event.kind === 'auto' ? '#70c8ff' : event.kind === 'opportunity-attack' ? '#ff8b55' : '#f5d46d';
+  return <>
+    <group ref={ref}>
+      <mesh><icosahedronGeometry args={[0.22, 1]} /><meshBasicMaterial color={color} toneMapped={false} /></mesh>
+      <mesh rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.34, 0.035, 8, 24]} /><meshBasicMaterial color={color} transparent opacity={0.75} /></mesh>
+    </group>
+    <group ref={impactRef} visible={false}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.18, 0.34, 24]} /><meshBasicMaterial color={color} transparent opacity={0.8} /></mesh>
+      <mesh><octahedronGeometry args={[0.2, 0]} /><meshBasicMaterial color={color} transparent opacity={0.8} toneMapped={false} /></mesh>
+    </group>
+  </>;
 }
+
 function TerrainBlock({ x, y, width, height, onClick }: { x: number; y: number; width: number; height: number; onClick: (event: ThreeEvent<MouseEvent>) => void }) {
   return <mesh position={[x - (width - 1) / 2, 0.13, y - (height - 1) / 2]} onClick={onClick} castShadow>
     <boxGeometry args={[0.82, 0.26, 0.82]} />
@@ -323,7 +344,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
               <option value="fire bolt">Fire Bolt · Cantrip</option><option value="ray of frost">Ray of Frost · Cantrip</option><option value="eldritch blast">Eldritch Blast · Cantrip</option><option value="magic missile">Magic Missile · 1st</option><option value="guiding bolt">Guiding Bolt · 1st</option><option value="cure wounds">Cure Wounds · 1st</option><option value="hold person">Hold Person · 2nd</option><option value="shield of faith">Shield of Faith · 1st</option>
             </select>
           </label>
-          <button className="btn-ghost text-xs px-3 py-1.5" disabled={((spell === 'shield of faith' ? !!combat.combatants[combat.turn ?? 0]?.bonusActionUsed : !!combat.combatants[combat.turn ?? 0]?.actionUsed) || (!combatTarget && !['shield of faith'].includes(spell)))} onClick={() => sendCombatAction('cast', { targetId: combatTarget || undefined, spell })}>Cast spell</button>
+          <button className="btn-ghost text-xs px-3 py-1.5" disabled={((spell === 'shield of faith' ? !!combat.combatants[combat.turn ?? 0]?.bonusActionUsed : !!combat.combatants[combat.turn ?? 0]?.actionUsed) || (!combatTarget && !['shield of faith', 'cure wounds'].includes(spell)))} onClick={() => sendCombatAction('cast', { targetId: combatTarget || undefined, spell })}>Cast spell</button>
         </div>
         {!!combat.log?.length && <ul className="mt-3 border-t border-gold/15 pt-2 space-y-1 text-[11px] text-parchment-dim">{combat.log.slice(-4).reverse().map((entry) => <li key={entry.id}>{entry.text}</li>)}</ul>}
       </section>}
