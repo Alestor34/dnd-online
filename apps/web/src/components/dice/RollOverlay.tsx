@@ -44,7 +44,7 @@ function prepare(expression: string): { dice: TrayDie[]; logical: Array<{ sides:
 export default function RollOverlay() {
   const pending = useRoom((s) => s.pendingPhysicalRoll);
   const submitPhysicalRoll = useRoom((s) => s.submitPhysicalRoll);
-  const dismissLiveRoll = useRoom((s) => s.dismissLiveRoll);
+  const cancelPhysicalRoll = useRoom((s) => s.cancelPhysicalRoll);
   const [skinId, setSkinId] = useState(() => localStorage.getItem(SKIN_KEY) ?? 'bone');
   const [faces, setFaces] = useState<Record<string, number>>({});
   const [showing, setShowing] = useState(false);
@@ -90,14 +90,14 @@ export default function RollOverlay() {
 
   useEffect(() => {
     if (!showing) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') dismissLiveRoll(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancelPhysicalRoll(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showing, dismissLiveRoll]);
+  }, [showing, cancelPhysicalRoll]);
 
   if (!showing || !pending || !prepared) return null;
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5" onClick={dismissLiveRoll}>
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5" onClick={cancelPhysicalRoll}>
       <section className="w-full max-w-6xl h-[min(92dvh,900px)] flex flex-col overflow-hidden rounded-xl border border-gold/30 bg-ink shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-gold/15">
           <div>
@@ -110,7 +110,7 @@ export default function RollOverlay() {
                 className={`w-6 h-6 rounded-full border-2 transition-transform ${s.id === skinId ? 'border-gold scale-110' : 'border-white/20 hover:scale-105'}`}
                 style={{ background: s.body }} />
             ))}
-            <button className="btn-ghost text-xs px-3 py-1 ml-2" onClick={dismissLiveRoll}>Close ✕</button>
+            <button className="btn-ghost text-xs px-3 py-1 ml-2" onClick={cancelPhysicalRoll}>Cancel ✕</button>
           </div>
         </div>
         <div className="flex-1 min-h-0">
