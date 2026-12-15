@@ -218,7 +218,7 @@ export class CampaignRoom {
         await this.handleTokenMove(client, msg.payload as { tokenId?: string; id?: string; x?: number; y?: number });
         break;
       case 'game.check':
-        await this.handleCharacterCheck(client, msg.payload as { characterId?: string; skill?: string; ability?: string; mode?: 'normal' | 'advantage' | 'disadvantage' });
+        await this.handleCharacterCheck(client, msg.payload as { characterId?: string; skill?: string; ability?: string; mode?: 'normal' | 'advantage' | 'disadvantage'; kind?: 'skill' | 'ability' | 'save' });
         break;
       case 'fog.reveal':
         if (!client.isGM) { this.sendTo(ws, { type: 'error', payload: { message: 'GM only' } }); return; }
@@ -328,6 +328,7 @@ export class CampaignRoom {
     const characterId = String(payload?.characterId ?? '');
     const skill = String(payload?.skill ?? '');
     const ability = String(payload?.ability ?? '');
+    const kind = payload?.kind === 'save' ? 'save' : payload?.kind === 'ability' ? 'ability' : 'skill';
     const mode = payload?.mode === 'advantage' || payload?.mode === 'disadvantage' ? payload.mode : 'normal';
     const skillStats: Record<string, string> = {
       acrobatics: 'dex', 'animal-handling': 'wis', arcana: 'int', athletics: 'str', deception: 'cha',
@@ -340,8 +341,8 @@ export class CampaignRoom {
       this.sendTo(client.ws, { type: 'error', payload: { message: 'Choose a valid character and skill' } }); return;
     }
     try {
-      const rows = await this.supabaseRows<{ owner_id: string; level: number; stats: Record<string, number>; skills: Array<{ key: string; proficient: boolean }>; name: string }>(
-        'characters', `id=eq.${encodeURIComponent(characterId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id,level,stats,skills,name&limit=1`,
+      const rows = await this.supabaseRows<{ owner_id: string; level: number; stats: Record<string, number>; skills: Array<{ key: string; proficient: boolean }>; saving_throws: string[]; name: string }>(
+        'characters', `id=eq.${encodeURIComponent(characterId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id,level,stats,skills,saving_throws,name&limit=1`,
       );
       const character = rows[0];
       if (!character || (!client.isGM && character.owner_id !== client.userId)) {
@@ -351,10 +352,12 @@ export class CampaignRoom {
       if (!Number.isFinite(score) || score < 1 || score > 30) throw new Error('Invalid character ability score');
       const abilityMod = Math.floor((score - 10) / 2);
       const proficiency = 2 + Math.floor((Math.max(1, Math.min(20, character.level)) - 1) / 4);
-      const proficient = !!skill && Array.isArray(character.skills) && character.skills.some((s) => s.key === skill && s.proficient);
+      const proficient = kind === 'save'
+        ? Array.isArray(character.saving_throws) && character.saving_throws.includes(stat)
+        : kind === 'skill' && !!skill && Array.isArray(character.skills) && character.skills.some((s) => s.key === skill && s.proficient);
       const bonus = abilityMod + (proficient ? proficiency : 0);
       const result = rollAbility(bonus, mode, client.userId, client.name);
-      result.expression = `${character.name}: ${skill || stat.toUpperCase()} ${mode === 'normal' ? 'check' : mode} ${bonus >= 0 ? '+' : ''}${bonus}`;
+      result.expression = `${character.name}: ${kind === 'save' ? stat.toUpperCase() + ' save' : skill || stat.toUpperCase() + ' check'} ${mode === 'normal' ? '' : mode + ' '} ${bonus >= 0 ? '+' : ''}${bonus}`;
       const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...result }, ts: result.timestamp };
       this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
       this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result } });
