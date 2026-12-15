@@ -50,12 +50,13 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
   async function createBlankMap() {
     setBusy(true); setError('');
     try {
+      const { error: offError } = await supabase.from('maps').update({ is_active: false }).eq('campaign_id', campaignId);
+      if (offError) throw offError;
       const { error: insertError } = await supabase.from('maps').insert({
         campaign_id: campaignId, name: 'Battle Map', image_path: '', is_active: true,
         created_by: userId, cells_wide: 30, cells_high: 20, grid_size: 5,
       });
       if (insertError) throw insertError;
-      await supabase.from('maps').update({ is_active: false }).eq('campaign_id', campaignId).neq('name', 'Battle Map');
       await refresh();
     } catch (e) { setError(e instanceof Error ? e.message : 'Map creation failed'); }
     finally { setBusy(false); }
@@ -74,6 +75,12 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
       setName(''); await refresh();
     } catch (e) { setError(e instanceof Error ? e.message : 'Token creation failed'); }
     finally { setBusy(false); }
+  }
+
+  function canMoveToken(token: GameToken) {
+    if (isGM) return true;
+    if (token.kind !== 'pc' || !token.character_id) return false;
+    return characters.some((character) => character.id === token.character_id && character.owner_id === userId);
   }
 
   function moveSelected(x: number, y: number) {
@@ -126,7 +133,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
               })}
             </div>
             {mapTokens.map((t) => (
-              <button key={t.id} onClick={() => setSelected(t.id)} title={t.name} className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 sm:w-8 sm:h-8 rounded-full border-2 shadow-lg flex items-center justify-center text-[10px] text-white ${selected === t.id ? 'ring-2 ring-white scale-110' : ''}`}
+              <button key={t.id} onClick={() => { if (canMoveToken(t)) setSelected(t.id); }} title={canMoveToken(t) ? t.name : `${t.name} · GM controlled`} className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 sm:w-8 sm:h-8 rounded-full border-2 shadow-lg flex items-center justify-center text-[10px] text-white ${selected === t.id ? 'ring-2 ring-white scale-110' : canMoveToken(t) ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'}`}
                 style={{ left: `${((t.x + 0.5) / map.cells_wide) * 100}%`, top: `${((t.y + 0.5) / map.cells_high) * 100}%`, backgroundColor: t.color || '#c9a227', borderColor: t.kind === 'monster' ? '#e28b8b' : '#e5c76b' }}>
                 {t.kind === 'monster' ? '☠' : t.kind === 'npc' ? '♟' : '♙'}
               </button>
@@ -140,7 +147,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
       <div className="panel-inset p-3">
         <h3 className="font-display text-gold text-sm mb-2">Tokens</h3>
         <div className="flex flex-wrap gap-2">
-          {mapTokens.map((t) => <button key={t.id} onClick={() => setSelected(t.id)} className={`text-xs px-2 py-1 rounded border ${selected === t.id ? 'border-gold text-gold' : 'border-gold/20 text-parchment-dim'}`}>{t.name} · {t.kind}</button>)}
+          {mapTokens.map((t) => <button key={t.id} onClick={() => { if (canMoveToken(t)) setSelected(t.id); }} className={`text-xs px-2 py-1 rounded border ${selected === t.id ? 'border-gold text-gold' : 'border-gold/20 text-parchment-dim'}`}>{t.name} · {t.kind}</button>)}
           {mapTokens.length === 0 && <span className="text-xs text-parchment-dim">No tokens on this map yet.</span>}
         </div>
         {isGM && map && (
