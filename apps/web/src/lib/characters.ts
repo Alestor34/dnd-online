@@ -122,11 +122,10 @@ export async function deleteCharacter(id: string): Promise<void> {
 }
 
 /** Point the member's active character slot at this character. */
-export async function setActiveCharacter(campaignId: string, userId: string, characterId: string | null) {
-  const { error } = await supabase
-    .from('campaign_members')
-    .update({ character_id: characterId })
-    .eq('campaign_id', campaignId)
-    .eq('user_id', userId);
+export async function setActiveCharacter(campaignId: string, _userId: string, characterId: string | null) {
+  const { error } = await supabase.rpc('set_active_character', {
+    p_campaign_id: campaignId,
+    p_character_id: characterId,
+  });
   if (error) throw error;
 }
