@@ -386,7 +386,7 @@ export class CampaignRoom {
       // letting the player's actual physical dice determine the d20 face.
       rollDice(expression, client.userId, client.name);
       const label = `${character.name}: ${kind === 'save' ? stat.toUpperCase() + ' save' : skill || stat.toUpperCase() + ' check'} ${mode === 'normal' ? '' : mode + ' '} ${bonus >= 0 ? '+' : ''}${bonus}`;
-      this.sendTo(client.ws, { type: 'dice.request', payload: { expression, label } });
+      this.sendTo(client.ws, { type: 'dice.request', payload: { expression, label, requestId: crypto.randomUUID() } });
     } catch (e) {
       this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Check failed' } });
     }
@@ -426,13 +426,13 @@ export class CampaignRoom {
       }
       // Parse and keep unsupported shapes on the text-only server path.
       const template = rollDice(expression, client.userId, client.name);
-      if (!template.rolls.length || template.rolls.some((die) => die.sides !== 100 && ![4, 6, 8, 10, 12, 20].includes(die.sides))) {
+      if (!template.rolls.length || !/^(?:\\d*)d(?:4|6|8|10|12|20|100)(?:(?:kh|kl)\\d+)?(?:[+-]\\d+)?$/i.test(expression) || template.rolls.some((die) => die.sides !== 100 && ![4, 6, 8, 10, 12, 20].includes(die.sides))) {
         const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...template }, ts: template.timestamp };
         this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
         this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result: template } });
         return;
       }
-      this.sendTo(client.ws, { type: 'dice.request', payload: { expression } });
+      this.sendTo(client.ws, { type: 'dice.request', payload: { expression, requestId: crypto.randomUUID() } });
     } catch (e) {
       this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Roll failed' } });
     }
