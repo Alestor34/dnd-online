@@ -15,6 +15,7 @@ export interface ConditionState {
   name: ConditionName;
   sourceId?: string;
   remainingRounds?: number;
+  level?: number;
   saveAtEnd?: { ability: Ability; dc: number };
 }
 export interface Defenses {
@@ -61,6 +62,7 @@ export function addCondition(conditions: ConditionState[], next: ConditionState)
   const valid: ConditionName[] = ['blinded','charmed','deafened','exhaustion','frightened','grappled','incapacitated','invisible','paralyzed','petrified','poisoned','prone','restrained','stunned','unconscious'];
   if (!valid.includes(next.name)) throw new Error('Unknown condition');
   if (next.remainingRounds !== undefined && (!Number.isInteger(next.remainingRounds) || next.remainingRounds < 1 || next.remainingRounds > 100)) throw new Error('Condition duration must be 1-100 rounds');
+  if (next.name === 'exhaustion' && (!Number.isInteger(next.level ?? 1) || (next.level ?? 1) < 1 || (next.level ?? 1) > 6)) throw new Error('Exhaustion level must be 1-6');
   return [...conditions.filter((c) => c.name !== next.name), next];
 }
 export function tickConditions(conditions: ConditionState[]): ConditionState[] {
@@ -79,11 +81,15 @@ export function conditionAttackMode(attackerConditions: ConditionState[], target
   return advantage ? 'advantage' : 'disadvantage';
 }
 export function canTakeActions(conditions: ConditionState[]): boolean {
-  return !conditions.some((c) => ['incapacitated','paralyzed','petrified','stunned','unconscious'].includes(c.name));
+  return !conditions.some((c) => ['incapacitated','paralyzed','petrified','stunned','unconscious'].includes(c.name) || (c.name === 'exhaustion' && (c.level ?? 1) >= 6));
+}
+export function exhaustionPenalty(conditions: ConditionState[]): number {
+  const exhaustion = conditions.find((c) => c.name === 'exhaustion');
+  return 2 * (exhaustion?.level ?? 0);
 }
 export function movementSpeed(baseSpeed: number, conditions: ConditionState[]): number {
   if (conditions.some((c) => ['grappled','paralyzed','petrified','restrained','stunned','unconscious'].includes(c.name))) return 0;
-  return Math.max(0, Math.trunc(baseSpeed));
+  return Math.max(0, Math.trunc(baseSpeed) - 5 * (conditions.find((c) => c.name === 'exhaustion')?.level ?? 0));
 }
 export function consumeSpellSlot(slots: SpellSlotState[], level: number): SpellSlotState[] {
   if (!Number.isInteger(level) || level < 1 || level > 9) throw new Error('Spell level must be 1-9');
