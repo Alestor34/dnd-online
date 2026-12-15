@@ -118,7 +118,8 @@ export default function Dashboard() {
                   {c.my_role === 'gm' ? 'Game Master' : 'Player'}
                 </span>
               </div>
-              {c.description && <p className="text-parchment-dim text-sm mt-2">{c.description}</p>}\n              <div className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-gold/10 text-[10px] text-parchment-dim/70"><span>Created {new Date(c.created_at).toLocaleDateString()}</span><span className="text-gold">Enter campaign →</span></div>
+              {c.description && <p className="text-parchment-dim text-sm mt-2">{c.description}</p>}
+              <div className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-gold/10 text-[10px] text-parchment-dim/70"><span>Created {new Date(c.created_at).toLocaleDateString()}</span><span className="text-gold">Enter campaign →</span></div>
             </Link>
           ))}
         </div>
