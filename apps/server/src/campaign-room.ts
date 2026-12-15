@@ -241,12 +241,14 @@ export class CampaignRoom {
       case 'combat.next':
         await this.handleCombatNext(client);
         break;
-      case 'fog.reveal':
-      case 'combat.update': {
+      case 'fog.reveal': {
         if (!await this.hasCurrentGMRole(client)) { this.sendTo(ws, { type: 'error', payload: { message: 'GM permission required' } }); return; }
-        await this.handleStateUpdate(client, msg.type === 'fog.reveal' ? 'fog' : 'combat', msg.payload);
+        await this.handleStateUpdate(client, 'fog', msg.payload);
         break;
       }
+      case 'combat.update':
+        this.sendTo(ws, { type: 'error', payload: { message: 'Combat state is server-authoritative; use combat commands instead' } });
+        break;
       case 'voice.signal':
         // Relay WebRTC SDP/ICE to a specific peer (or everyone for offers).
         this.relayVoice(client, msg.payload as { to?: string; data: unknown });
