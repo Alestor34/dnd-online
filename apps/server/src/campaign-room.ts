@@ -340,7 +340,7 @@ export class CampaignRoom {
       'sleight-of-hand': 'dex', stealth: 'dex', survival: 'wis',
     };
     const stat = kind === 'skill' ? skillStats[skill] : ability;
-    if (!/^[0-9a-f-]{36}$/i.test(characterId) || !['str','dex','con','int','wis','cha'].includes(stat) || (kind === 'skill' && !skillStats[skill])) {
+    if (!/^[0-9a-f-]{36}$/i.test(characterId) || !stat || !['str','dex','con','int','wis','cha'].includes(stat) || (kind === 'skill' && !skillStats[skill])) {
       this.sendTo(client.ws, { type: 'error', payload: { message: 'Choose a valid character and skill' } }); return;
     }
     try {
