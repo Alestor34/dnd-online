@@ -227,7 +227,11 @@ export const useRoom = create<RoomState>((set, get) => ({
     get().socket?.send({ type: 'token.move', payload: { tokenId, x, y } });
   },
 
-  sendCombatAction(action, payload) {\n    get().socket?.send({ type: action === 'attack' ? 'combat.attack' : 'combat.cast', payload });\n  },\n\n  sendCombatCommand(command) {
+  sendCombatAction(action, payload) {
+    get().socket?.send({ type: action === 'attack' ? 'combat.attack' : 'combat.cast', payload });
+  },
+
+  sendCombatCommand(command) {
     get().socket?.send({ type: command === 'start' ? 'combat.start' : 'combat.next' });
   },
 
