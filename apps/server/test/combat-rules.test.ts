@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abilityModifier, addCondition, conditionAttackMode, applyDamage, applyHealing, canTakeActions, concentrationSaveDc, consumeSpellSlot, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, tickConditions } from '../src/combat-rules.ts';
+import { abilityModifier, addCondition, conditionAttackMode, applyDamage, applyHealing, canTakeActions, concentrationSaveDc, consumeSpellSlot, exhaustionPenalty, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, tickConditions } from '../src/combat-rules.ts';
 
 test('ability modifiers use floor for odd and low scores', () => {
   assert.equal(abilityModifier(8), -1);
@@ -105,4 +105,11 @@ test('prone targets grant melee advantage but ranged disadvantage', () => {
   const prone = addCondition([], { name: 'prone' });
   assert.equal(conditionAttackMode([], prone, true), 'advantage');
   assert.equal(conditionAttackMode([], prone, false), 'disadvantage');
+});
+
+test('exhaustion reduces d20 tests and Speed by level', () => {
+  const exhaustion = addCondition([], { name: 'exhaustion', level: 2 });
+  assert.equal(exhaustionPenalty(exhaustion), 4);
+  assert.equal(movementSpeed(30, exhaustion), 20);
+  assert.equal(canTakeActions(addCondition([], { name: 'exhaustion', level: 6 })), false);
 });
