@@ -359,7 +359,7 @@ export class CampaignRoom {
         combatants.push({ id: token.id, name: token.name, init, dexMod, movementUsed: 0, actionUsed: false, bonusActionUsed: false, reactionUsed: false });
       }
       combatants.sort((a, b) => b.init - a.init || b.dexMod - a.dexMod || a.name.localeCompare(b.name));
-      await this.writeCombatState({ edition: '2024', active: true, round: 1, turn: 0, combatants, log: [{ id: crypto.randomUUID(), text: 'Combat started. Initiative rolled.', ts: Date.now() }] }, client.userId);
+      await this.writeCombatState({ edition: '2024', mapId: maps[0].id, terrain: { blocked: [] }, active: true, round: 1, turn: 0, combatants, log: [{ id: crypto.randomUUID(), text: 'Combat started. Initiative rolled.', ts: Date.now() }] }, client.userId);
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Could not start combat' } }); }
   }
 
@@ -480,7 +480,7 @@ export class CampaignRoom {
         : `2d20k${mode === 'advantage' ? 'h' : 'l'}1${bonus >= 0 ? '+' : ''}${bonus}`;
       const attack = rollDice(expression, client.userId, client.name);
       const natural = attack.rolls.find((r) => r.kept !== false)?.value ?? 0;
-      const critical = natural === 20;
+      const critical = natural === 20 || (distance <= 5 && targetConditions.some((c) => c.name === 'paralyzed' || c.name === 'unconscious'));
       const hit = critical || (natural !== 1 && attack.total >= ac);
       let damage = 0, finalDamage = 0;
       if (hit) {
@@ -682,8 +682,8 @@ export class CampaignRoom {
       const map = maps[0];
       if (!map || x < 0 || y < 0 || x >= map.cells_wide || y >= map.cells_high) throw new Error('Terrain cell is outside the active map');
       const combat = await this.readCombatState();
-      if (!combat?.active) throw new Error('Start combat before editing tactical terrain');
-      const blocked = new Set<string>((combat.terrain?.blocked ?? []) as string[]);
+      if (!combat?.active || combat.mapId !== map.id) throw new Error('Start combat on the active map before editing tactical terrain');
+      const blocked = new Set<string>((combat.mapId === token.map_id ? combat.terrain?.blocked ?? [] : []) as string[]);
       const key = `${x},${y}`;
       if (payload?.blocked === false || (payload?.blocked === undefined && blocked.has(key))) blocked.delete(key);
       else blocked.add(key);
@@ -819,7 +819,7 @@ export class CampaignRoom {
         const allTokens = await this.supabaseRows<{ id: string; x: number; y: number; kind: string; character_id: string | null; name: string; data: Record<string, unknown> }>('tokens',
           `campaign_id=eq.${encodeURIComponent(client.campaignId)}&map_id=eq.${encodeURIComponent(token.map_id)}&select=id,x,y,kind,character_id,name,data`);
         const occupied = new Set(allTokens.filter((t) => t.id !== tokenId).map((t) => `${Number(t.x)},${Number(t.y)}`));
-        const blocked = new Set<string>((combat.terrain?.blocked ?? []) as string[]);
+        const blocked = new Set<string>((combat.mapId === token.map_id ? combat.terrain?.blocked ?? [] : []) as string[]);
         const path = findGridPath({ x: Number(token.x), y: Number(token.y) }, { x, y }, map.cells_wide, map.cells_high, blocked, occupied, Math.max(0, speed - used), 5);
         if (!path) { this.sendTo(client.ws, { type: 'error', payload: { message: 'No legal path within remaining movement. Obstacles and occupied squares block movement.' } }); return; }
         actor.movementUsed = used + path.costFeet;
