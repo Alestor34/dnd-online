@@ -440,7 +440,7 @@ export class CampaignRoom {
       }
       return;
     }
-    const target = [...this.clients.values()].find((c) => c.userId === payload.to);
+    const target = this.allClients().find((c) => c.userId === payload.to);
     if (target) this.sendTo(target.ws, { type: 'voice.signal', payload: { from: from.userId, fromName: from.name, data: payload.data } });
   }
 
