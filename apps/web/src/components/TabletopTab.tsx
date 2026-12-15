@@ -84,7 +84,6 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const sendTokenMove = useRoom((s) => s.sendTokenMove);
-  const sendCombat = useRoom((s) => s.sendCombat);
   const sendCombatCommand = useRoom((s) => s.sendCombatCommand);
   const tokenEvent = useRoom((s) => s.gameState.token as { tokenId?: string; x?: number; y?: number } | undefined);
   const combat = useRoom((s) => s.gameState.combat as { combatants?: Combatant[]; round?: number; turn?: number } | undefined);
@@ -175,12 +174,6 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
     setSelected(null);
   }
 
-  function addSelectedToInitiative() {
-    if (!isGM || !selectedToken) return;
-    const existing = combat?.combatants ?? [];
-    if (existing.some((entry) => entry.id === selectedToken.id)) return;
-    sendCombat({ combatants: [...existing, { id: selectedToken.id, name: selectedToken.name, bonus: 0, init: null }], round: combat?.round ?? 1, turn: combat?.turn ?? 0 });
-  }
 
   async function adjustMonsterHp(delta: number) {
     if (!isGM || !selectedToken || selectedToken.kind !== 'monster') return;
@@ -238,7 +231,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
           <div className="flex flex-wrap gap-2 items-center mt-2 text-xs">
             {selectedToken ? <><span className="text-gold">Selected: {selectedToken.name}</span><button className="btn-ghost px-2 py-1" onClick={() => setSelected(null)}>Cancel</button><span className="text-parchment-dim">Click a square on the ground to move.</span></> : <span className="text-parchment-dim">Select a miniature to inspect or move it.</span>}
           </div>
-          {selectedToken && <div className="mt-2 rounded border border-gold/20 bg-black/20 p-2 flex flex-wrap gap-3 text-xs"><strong className="text-gold">{selectedToken.name}</strong><span className="text-parchment-dim capitalize">{selectedToken.kind}</span>{selectedToken.kind === 'monster' && <><span className="text-parchment">HP {String(selectedToken.data.hp ?? '—')} / {String(selectedToken.data.maxHp ?? '—')}</span><span className="text-parchment">AC {String(selectedToken.data.ac ?? '—')}</span><span className="text-parchment">Speed {String(selectedToken.data.speed ?? '—')} ft</span>{isGM && <><button className="btn-ghost px-2 py-1" onClick={() => void adjustMonsterHp(-1)}>− HP</button><button className="btn-ghost px-2 py-1" onClick={() => void adjustMonsterHp(1)}>+ HP</button><button className="btn-gold px-2 py-1" onClick={addSelectedToInitiative} disabled={(combat?.combatants ?? []).some((entry) => entry.id === selectedToken.id)}>Add to initiative</button></>}</>}</div>}
+          {selectedToken && <div className="mt-2 rounded border border-gold/20 bg-black/20 p-2 flex flex-wrap gap-3 text-xs"><strong className="text-gold">{selectedToken.name}</strong><span className="text-parchment-dim capitalize">{selectedToken.kind}</span>{selectedToken.kind === 'monster' && <><span className="text-parchment">HP {String(selectedToken.data.hp ?? '—')} / {String(selectedToken.data.maxHp ?? '—')}</span><span className="text-parchment">AC {String(selectedToken.data.ac ?? '—')}</span><span className="text-parchment">Speed {String(selectedToken.data.speed ?? '—')} ft</span>{isGM && <><button className="btn-ghost px-2 py-1" onClick={() => void adjustMonsterHp(-1)}>− HP</button><button className="btn-ghost px-2 py-1" onClick={() => void adjustMonsterHp(1)}>+ HP</button></>}</>}</div>}
         </div>
       )}
       <section className="panel-inset p-3"><div className="flex items-center justify-between gap-2 mb-2"><h3 className="font-display text-gold text-sm">Combat order · D&D 5e (2024)</h3><div className="flex items-center gap-2"><span className="text-[10px] text-parchment-dim">{combat?.active ? `Round ${combat.round ?? 1}` : 'Not started'}</span>{isGM && <button className="btn-gold text-xs px-2 py-1" onClick={() => sendCombatCommand('start')} disabled={!mapTokens.length}>Start combat · Roll initiative</button>}{combat?.active && <button className="btn-ghost text-xs px-2 py-1" onClick={() => sendCombatCommand('next')}>End turn →</button>}</div></div>{combat?.combatants?.length ? <ol className="grid gap-1 sm:grid-cols-2">{combat.combatants.map((entry, index) => <li key={entry.id} className={`flex items-center gap-2 rounded px-2 py-1 text-xs ${index === (combat.turn ?? 0) ? 'bg-gold/15 text-gold' : 'text-parchment-dim'}`}><span className="w-5 text-center">{index + 1}.</span><span className="flex-1">{entry.name}</span><span>{entry.init ?? '—'}</span>{index === (combat.turn ?? 0) && <span className="text-[9px] uppercase">Current</span>}</li>)}</ol> : <p className="text-xs text-parchment-dim">Add miniatures, then the GM can start the encounter. Initiative is rolled automatically.</p>}</section>
