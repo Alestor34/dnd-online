@@ -665,7 +665,7 @@ export class CampaignRoom {
 
   private async handleCombatTacticalAction(client: Client, payload: { action?: string }) {
     try {
-      const { combat, actor, token, conditions } = await this.getActingCombatant(client);
+      const { combat, actor, token } = await this.getActingCombatant(client);
       if (actor.actionUsed) throw new Error('Your Action has already been used this turn');
       const action = String(payload?.action ?? '').toLowerCase();
       if (action !== 'dash' && action !== 'disengage') throw new Error('Choose Dash or Disengage');
