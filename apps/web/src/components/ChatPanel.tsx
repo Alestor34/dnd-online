@@ -197,7 +197,7 @@ export default function ChatPanel() {
 
             {mode !== 'normal' && (
               <p className="text-[10px] text-arcane-bright/80 font-fell italic">
-                {mode === 'advantage' ? '⚜ Advantage' : '⚜ Disadvantage'} mode: every roll is 2d20, the server keeps the {mode === 'advantage' ? 'highest' : 'lowest'} die + your modifier.
+                {mode === 'advantage' ? '⚜ Advantage' : '⚜ Disadvantage'} applies to d20 checks: the server rolls 2d20 and keeps the {mode === 'advantage' ? 'highest' : 'lowest'} + modifier. Other dice and custom formulas roll normally.
               </p>
             )}
           </div>
