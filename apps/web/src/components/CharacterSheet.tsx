@@ -221,11 +221,10 @@ export default function CharacterSheet({ character, isOwner, canRoll = isOwner, 
         <h3 className="font-display text-gold text-sm mb-2">Saving Throws</h3>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {STAT_KEYS.map((k) => {
-            const proficient = Array.isArray((draft as Character & { saving_throws?: string[] }).saving_throws)
-              && (draft as Character & { saving_throws?: string[] }).saving_throws!.includes(k);
+            const proficient = Array.isArray(draft.saving_throws) && draft.saving_throws.includes(k);
             return (
               <div key={k} className="panel-inset px-2 py-1.5 flex items-center justify-between gap-2 text-xs">
-                <span className="text-parchment-dim">{statLabel(k)} {proficient ? '★' : ''}</span>
+                <span className="text-parchment-dim flex items-center gap-1">{isOwner && <input type="checkbox" checked={proficient} onChange={(e) => patch({ saving_throws: e.target.checked ? [...(draft.saving_throws ?? []), k] : (draft.saving_throws ?? []).filter((s) => s !== k) })} className="accent-[#c9a227]" />} {statLabel(k)} {proficient ? '★' : ''}</span>
                 {canRoll && <button className="text-gold hover:text-gold-bright" onClick={() => sendCharacterCheck(draft.id, undefined, k, 'normal', 'save')}>Roll</button>}
               </div>
             );
