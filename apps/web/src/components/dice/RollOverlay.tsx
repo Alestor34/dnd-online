@@ -65,7 +65,7 @@ export default function RollOverlay() {
     setFaces(next);
     if (Object.keys(next).length !== prepared.dice.length) return;
 
-    const rolls = prepared.logical.map((die) => {
+    const rolls = prepared.logical.map((die, index) => {
       let value = next[die.keys[0]];
       if (die.sides === 100) {
         const tens = next[die.keys[0]];
