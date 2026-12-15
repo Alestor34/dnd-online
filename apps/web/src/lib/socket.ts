@@ -25,6 +25,8 @@ export class GameSocket {
   private reconnectDelay = 500;
   private closed = false;
   private queued: string[] = [];
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private lastRx = Date.now();
 
   constructor(campaignId: string) {
     this.campaignId = campaignId;
@@ -38,6 +40,29 @@ export class GameSocket {
 
     const wsUrl = `${API_URL.replace(/^http/, 'ws')}/room/${this.campaignId}`;
     await this.openWithToken(wsUrl, token);
+    this.startHeartbeat();
+  }
+
+  /**
+   * Half-open TCP connections never fire onclose - the socket looks online
+   * but every send vanishes (the classic "roll button does nothing" bug).
+   * A 15s ping / 40s staleness watchdog forces a clean reconnect instead.
+   */
+  private startHeartbeat() {
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.lastRx = Date.now();
+    this.heartbeat = setInterval(() => {
+      if (this.closed) return;
+      if (Date.now() - this.lastRx > 40_000) {
+        console.warn('[socket] no server traffic for 40s - forcing reconnect');
+        this.ws?.close();
+        if (!this.closed) this.scheduleReconnect();
+        return;
+      }
+      if (this.ws?.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ type: 'ping' }));
+      }
+    }, 15_000);
   }
 
   private async openWithToken(wsUrl: string, token: string) {
@@ -58,6 +83,7 @@ export class GameSocket {
         resolve();
       };
       ws.onmessage = (e) => {
+        this.lastRx = Date.now();
         try {
           const ev = JSON.parse(e.data) as SocketEvent;
           for (const h of this.handlers) h(ev);
@@ -94,6 +120,8 @@ export class GameSocket {
 
   close() {
     this.closed = true;
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
     this.ws?.close();
     this.ws = null;
     this.handlers.clear();

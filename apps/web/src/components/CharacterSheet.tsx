@@ -3,6 +3,7 @@ import type { Character } from '../lib/types';
 import { STAT_KEYS, statLabel } from '../lib/types';
 import { derived, updateCharacter } from '../lib/characters';
 import { supabase } from '../lib/supabase';
+import CharacterModel from './CharacterModel';
 
 interface Props {
   character: Character;
@@ -19,6 +20,7 @@ export default function CharacterSheet({ character, isOwner, onSaved, onClose }:
   const [draft, setDraft] = useState<Character>(character);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [hpDelta, setHpDelta] = useState('');
+  const [show3d, setShow3d] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<Partial<Character>>({});
 
@@ -111,6 +113,24 @@ export default function CharacterSheet({ character, isOwner, onSaved, onClose }:
             {saveState === 'saving' ? 'saving…' : saveState === 'saved' ? '✓ saved' : saveState === 'error' ? 'save failed' : '·'}
           </span>
         </div>
+      </div>
+
+      {/* 3D figure */}
+      <div className="mb-4">
+        <button
+          className="btn-ghost text-xs px-3 py-1"
+          onClick={() => setShow3d((v) => !v)}
+        >
+          {show3d ? '▾ Hide 3D figure' : '▸ View 3D figure'}
+        </button>
+        {show3d && (
+          <div className="panel-inset mt-2 relative fade-in-up">
+            <CharacterModel race={draft.race} cls={draft.cls} className="w-full h-72" />
+            <p className="absolute bottom-2 inset-x-0 text-center text-[10px] text-parchment-dim/70 font-fell italic pointer-events-none">
+              drag to orbit · scroll to zoom — gear follows class, build follows race
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Stats */}

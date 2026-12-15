@@ -41,6 +41,8 @@ interface RoomState {
   disconnect: () => void;
   sendChat: (text: string, to?: string | null) => void;
   sendRoll: (expression: string) => void;
+  sendAbility: (mode: 'normal' | 'advantage' | 'disadvantage', modifier: number) => void;
+  sendCombat: (data: unknown) => void;
   sendVoiceSignal: (to: string | null, data: unknown) => void;
   setVoiceListener: (fn: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null) => void;
   addSystem: (text: string) => void;
@@ -192,6 +194,16 @@ export const useRoom = create<RoomState>((set, get) => ({
 
   sendRoll(expression) {
     get().socket?.send({ type: 'dice.roll', payload: { expression } });
+  },
+
+  sendAbility(mode, modifier) {
+    // Ability check: the server computes 1d20+mod, or 2d20 keeping one side.
+    get().socket?.send({ type: 'dice.roll', payload: { ability: mode, abilityMod: modifier } });
+  },
+
+  sendCombat(data) {
+    // GM-only on the server: non-GM senders get an 'error' back and nothing is broadcast.
+    get().socket?.send({ type: 'combat.update', payload: data });
   },
 
   sendVoiceSignal(to, data) {

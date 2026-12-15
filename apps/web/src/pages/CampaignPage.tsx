@@ -5,6 +5,7 @@ import { useRoom } from '../lib/roomStore';
 import { listMembers, createInvitation, listInvitations, type CampaignMember, type Invitation } from '../lib/campaigns';
 import ChatPanel from '../components/ChatPanel';
 import CharactersTab from '../components/CharactersTab';
+import GMPanel from '../components/GMPanel';
 import VoiceBar from '../components/VoiceBar';
 import RollOverlay from '../components/dice/RollOverlay';
 import { getVoiceManager } from '../lib/voice';
@@ -17,7 +18,7 @@ export default function CampaignPage() {
   const [invites, setInvites] = useState<Invitation[]>([]);
   const [isGM, setIsGM] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  const [tab, setTab] = useState<'chat' | 'characters'>('chat');
+  const [tab, setTab] = useState<'chat' | 'characters' | 'gm'>('chat');
 
   const campaignId = id!;
 
@@ -119,18 +120,20 @@ export default function CampaignPage() {
         <main className="flex-1 min-w-0 flex flex-col">
           {myUserId && <VoiceBar myId={myUserId} myName={myName} />}
           <div className="flex border-b border-gold/20 bg-wood/60">
-            {(['chat', 'characters'] as const).map((t) => (
+            {(['chat', 'characters', ...(isGM ? (['gm'] as const) : ([] as const))] as const).map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
-                className={`px-4 py-2 text-sm font-display transition-colors ${tab === t ? 'text-gold border-b-2 border-gold' : 'text-parchment-dim hover:text-parchment'}`}
+                className={`px-4 py-2 text-sm font-display transition-colors ${tab === t ? (t === 'gm' ? 'text-ember border-b-2 border-ember' : 'text-gold border-b-2 border-gold') : 'text-parchment-dim hover:text-parchment'}`}
               >
-                {t === 'chat' ? '💬 Chat' : '📜 Characters'}
+                {t === 'chat' ? '💬 Chat' : t === 'characters' ? '📜 Characters' : '🛡️ DM Panel'}
               </button>
             ))}
           </div>
           <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
-            {tab === 'chat' ? <ChatPanel /> : session ? (
+            {tab === 'chat' ? <ChatPanel /> : tab === 'gm' && isGM && session ? (
+              <GMPanel campaignId={campaignId} userId={session.user.id} playerName={myName || 'DM'} />
+            ) : session ? (
               <CharactersTab campaignId={campaignId} userId={session.user.id} isGM={isGM} />
             ) : null}
           </div>

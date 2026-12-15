@@ -3,9 +3,11 @@
  *
  * The body is a convex-hull rigid body wearing the die mesh; every face gets
  * a label decal from the cached canvas texture. Once the body stops moving
- * (or after a 7s failsafe, e.g. wedged against a wall) it is rotated so the
- * face carrying the server's authoritative value points at the ceiling, then
- * put to sleep - what the player sees is exactly what the server rolled.
+ * (or after a 7s failsafe, e.g. wedged against a wall) it tips over to rest
+ * flat with the server's authoritative value facing the sky - the physically
+ * valid pose a real die lands in. The correction is the smallest possible
+ * one (minimal twist + yaw chosen so the label reads toward the camera),
+ * played as a short hop-and-flick so it never looks like mid-air spinning.
  */
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
@@ -14,7 +16,9 @@ import * as THREE from 'three';
 import { buildDieSpec, makeLabelTexture, type DieSkin } from '../../lib/diceGeometry';
 
 const UP = new THREE.Vector3(0, 1, 0);
-const ALIGN_MS = 380;     // duration of the settle->reveal rotation
+/** Where the settled label's top edge should point: away from the camera (camera sits at +z), like a book on a table. */
+const LABEL_AWAY = new THREE.Vector3(0, 0, -1);
+const ALIGN_MS = 520;     // duration of the settle->rest flick
 const SETTLE_FRAMES = 24; // consecutive slow frames before we call it settled
 const FAILSAFE_MS = 7000; // wedged? align anyway
 
@@ -76,13 +80,14 @@ export default function DieMesh({ sides, labels, target, origin, skin, onSettled
     fromQ: new THREE.Quaternion(),
     toQ: new THREE.Quaternion(),
     pos: new THREE.Vector3(),
+    hop: 0,
   });
   const tmp = useRef({
-    n: new THREE.Vector3(),
-    axis: new THREE.Vector3(),
+    x: new THREE.Vector3(),
+    x2: new THREE.Vector3(),
+    q1: new THREE.Quaternion(),
+    qYaw: new THREE.Quaternion(),
     q: new THREE.Quaternion(),
-    r: new THREE.Quaternion(),
-    flip: new THREE.Vector3(1, 0, 0),
   });
 
   useFrame(() => {
@@ -99,24 +104,26 @@ export default function DieMesh({ sides, labels, target, origin, skin, onSettled
       s.still = slow ? s.still + 1 : 0;
       if (s.still < SETTLE_FRAMES && performance.now() - s.born < FAILSAFE_MS) return;
 
-      // Compute the rotation that puts the target face toward +Y.
-      const face = spec.faces.find((f) => f.value === target) ?? spec.faces[0];
+      // Settle pose: the authoritative face flat against the sky, exactly
+      // how a real die comes to rest. First the minimal-twist rotation that
+      // puts that face on top, then, among all yaws that keep it on top, the
+      // one that turns the label toward the camera. This is the smallest
+      // physically valid correction from wherever the die actually stopped.
       const rot = rb.rotation();
-      t.q.set(rot.x, rot.y, rot.z, rot.w);
-      t.n.copy(face.normal).applyQuaternion(t.q); // world normal of the target face
-      t.axis.crossVectors(t.n, UP);
-      const dot = THREE.MathUtils.clamp(t.n.dot(UP), -1, 1);
-      if (t.axis.lengthSq() < 1e-10) {
-        if (dot < 0) t.r.setFromAxisAngle(t.flip, Math.PI); // facing straight down: flip
-        else t.r.identity();                                // already face-up
-      } else {
-        t.r.setFromAxisAngle(t.axis.normalize(), Math.acos(dot));
-      }
-      t.q.premultiply(t.r); // world-space correction applied on top of current orientation
+      const face = spec.faces.find((f) => f.value === target) ?? spec.faces[0];
+      t.q1.setFromUnitVectors(face.normal, UP);
+      t.x.copy(face.up).applyQuaternion(t.q1); // label's up after that flip
+      t.x.y = 0;
+      if (t.x.lengthSq() < 1e-8) t.x.copy(LABEL_AWAY);
+      t.x.normalize();
+      const theta = Math.atan2(t.x2.crossVectors(t.x, LABEL_AWAY).y, t.x.dot(LABEL_AWAY));
+      t.qYaw.setFromAxisAngle(UP, theta);
       s.fromQ.set(rot.x, rot.y, rot.z, rot.w);
-      s.toQ.copy(t.q);
+      s.toQ.copy(t.qYaw).multiply(t.q1);
       const tr = rb.translation();
       s.pos.set(tr.x, tr.y, tr.z);
+      // Hop height scales with how far the die has to tip over.
+      s.hop = Math.min(0.3, s.fromQ.angleTo(s.toQ) * 0.1);
       s.alignStart = performance.now();
       s.phase = 'align';
       rb.setLinvel({ x: 0, y: 0, z: 0 }, false);
@@ -124,11 +131,14 @@ export default function DieMesh({ sides, labels, target, origin, skin, onSettled
       return;
     }
 
-    // align: ease into the authoritative pose, planted in place
+    // align: a short flick - the die hops slightly, tips over and lands flat
+    // on its authoritative face. No mid-air gyroscope spinning.
     const k = Math.min(1, (performance.now() - s.alignStart) / ALIGN_MS);
-    const e = 1 - Math.pow(1 - k, 3); // easeOutCubic
+    const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; // easeInOutCubic
     t.q.slerpQuaternions(s.fromQ, s.toQ, e);
-    rb.setTranslation(s.pos, false);
+    t.x.copy(s.pos);
+    t.x.y += s.hop * Math.sin(Math.PI * k);
+    rb.setTranslation(t.x, false);
     rb.setRotation(t.q, false);
     if (k >= 1) {
       s.phase = 'done';
@@ -156,7 +166,11 @@ export default function DieMesh({ sides, labels, target, origin, skin, onSettled
         <meshStandardMaterial color={skin.body} metalness={skin.metalness} roughness={skin.roughness} />
       </mesh>
       {spec.faces.map((f, i) => {
-        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), f.normal);
+        // Orient the label so its top edge follows the face's up direction.
+        const m = new THREE.Matrix4().makeBasis(
+          new THREE.Vector3().crossVectors(f.up, f.normal), f.up, f.normal,
+        );
+        const q = new THREE.Quaternion().setFromRotationMatrix(m);
         const p = f.center.clone().addScaledVector(f.normal, 0.02);
         return (
           <mesh key={i} position={p} quaternion={q}>

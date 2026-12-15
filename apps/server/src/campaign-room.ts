@@ -10,7 +10,7 @@
  *  - Membership enforcement: every connection is verified against Supabase
  *    Auth (JWT) AND the campaign_members table before joining.
  */
-import { rollDice, DiceRollResult } from './dice';
+import { rollDice, rollAbility, DiceRollResult } from './dice';
 
 export interface Env {
   SUPABASE_URL: string;
@@ -201,6 +201,11 @@ export class CampaignRoom {
     }
 
     switch (msg.type) {
+      case 'ping':
+        // Liveness probe from the client heartbeat: answering keeps the
+        // client's stale-connection detector happy and proves the DO is us.
+        ws.send(JSON.stringify({ type: 'pong', payload: { ts: Date.now() } }));
+        break;
       case 'chat.send':
         await this.handleChat(client, msg.payload as { text?: string; to?: string | null });
         break;
@@ -267,10 +272,18 @@ export class CampaignRoom {
     }
   }
 
-  private async handleRoll(client: Client, payload: { expression?: string }) {
+  private async handleRoll(client: Client, payload: { expression?: string; ability?: string; abilityMod?: number }) {
     let result: DiceRollResult;
     try {
-      result = rollDice(String(payload?.expression ?? '1d20'), client.userId, client.name);
+      if (payload?.ability === 'normal' || payload?.ability === 'advantage' || payload?.ability === 'disadvantage') {
+        // Ability check via quick-action buttons: server computes the roll.
+        const mod = Math.max(-20, Math.min(20, Math.trunc(Number(payload.abilityMod) || 0)));
+        result = rollAbility(mod, payload.ability, client.userId, client.name);
+        const label = payload.ability === 'advantage' ? 'Advantage d20' : payload.ability === 'disadvantage' ? 'Disadvantage d20' : 'd20';
+        result.expression = `${label}${mod > 0 ? `+${mod}` : mod < 0 ? `${mod}` : ''}`;
+      } else {
+        result = rollDice(String(payload?.expression ?? '1d20'), client.userId, client.name);
+      }
     } catch (e) {
       this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Roll failed' } });
       return;

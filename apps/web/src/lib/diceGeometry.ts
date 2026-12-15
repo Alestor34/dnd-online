@@ -16,6 +16,8 @@ export interface DieFace {
   value: number;
   normal: THREE.Vector3;
   center: THREE.Vector3;
+  /** In-plane "up" direction: where the label's top edge points when the face is settled. */
+  up: THREE.Vector3;
 }
 
 export interface DieSpec {
@@ -72,9 +74,40 @@ function groupFaces(geo: THREE.BufferGeometry, valueOf: (n: THREE.Vector3, i: nu
     const center = V();
     for (const v of g.verts.values()) center.add(v);
     center.divideScalar(g.verts.size);
-    faces.push({ value: valueOf(g.n, i++), normal: g.n.clone(), center });
+    faces.push({ value: valueOf(g.n, i++), normal: g.n.clone(), center, up: V(0, 1, 0) });
   }
   return faces;
+}
+
+/**
+ * Face "up": the direction the label reads toward. Convention for Platonic
+ * dice: numbers point away from the apex opposite the face, so we take the
+ * farthest vertex from the face center and project it into the face plane.
+ * This makes the settled die look exactly like a real die photo.
+ */
+function computeUps(faces: DieFace[], vertices: THREE.Vector3[]) {
+  for (const f of faces) {
+    let far = vertices[0];
+    let best = -1;
+    for (const v of vertices) {
+      const d = v.distanceToSquared(f.center);
+      if (d > best) { best = d; far = v; }
+    }
+    const u = far.clone().sub(f.center);
+    u.addScaledVector(f.normal, -u.dot(f.normal));
+    if (u.lengthSq() < 1e-8) {
+      u.set(0, 1, 0).addScaledVector(f.normal, -f.normal.y);
+    }
+    f.up.copy(u.normalize());
+  }
+}
+
+/** d6 labels are axis-aligned on real dice, not pointed at corners. */
+function boxUps(faces: DieFace[]) {
+  for (const f of faces) {
+    if (Math.abs(f.normal.y) > 0.5) f.up.set(0, 0, -1);
+    else f.up.set(0, 1, 0);
+  }
 }
 
 /**
@@ -100,15 +133,17 @@ function buildTrapezohedron(labels: number[]): DieSpec {
     center.divideScalar(quad.length);
     const n = V().subVectors(quad[1], quad[0]).cross(V().subVectors(quad[2], quad[0])).normalize();
     if (n.dot(center) < 0) n.negate();
-    faces.push({ value, normal: n, center });
+    faces.push({ value, normal: n, center, up: V(0, 1, 0) });
     positions.push(...quad[0].toArray(), ...quad[1].toArray(), ...quad[2].toArray());
     positions.push(...quad[0].toArray(), ...quad[2].toArray(), ...quad[3].toArray());
   };
+  const allVerts = [T, B, ...U, ...L];
   for (let i = 0; i < 5; i++) {
     const j = (i + 1) % 5;
     pushFace([T, U[i], L[i], U[j]], labels[i]);      // upper kites
     pushFace([B, L[i], U[j], L[j]], labels[5 + i]);  // lower kites
   }
+  computeUps(faces, allVerts);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
@@ -142,6 +177,15 @@ export function buildDieSpec(sides: number, labels?: number[]): DieSpec {
   else if (sides === 12) geo = new THREE.DodecahedronGeometry(1.05);
   else geo = new THREE.IcosahedronGeometry(1.05); // d20 and fallback
   const faces = groupFaces(geo, sides === 6 ? boxValue : (_, i) => i + 1);
+  if (sides === 6) boxUps(faces);
+  else {
+    const pos = geo.getAttribute('position');
+    const verts: THREE.Vector3[] = [];
+    for (let i = 0; i < pos.count; i++) {
+      verts.push(V(pos.getX(i), pos.getY(i), pos.getZ(i)));
+    }
+    computeUps(faces, verts);
+  }
   return { geometry: geo, faces };
 }
 

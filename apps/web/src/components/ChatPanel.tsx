@@ -29,10 +29,34 @@ function RollDisplay({ roll }: { roll: DiceRollResult }) {
   );
 }
 
+const QUICK_DICE = [4, 6, 8, 10, 12, 20, 100] as const;
+type RollMode = 'normal' | 'advantage' | 'disadvantage';
+
 export default function ChatPanel() {
-  const { messages, sendChat, sendRoll, myUserId } = useRoom();
+  const { messages, sendChat, sendRoll, sendAbility, myUserId } = useRoom();
   const [draft, setDraft] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  // Quick-actions state
+  const [showActions, setShowActions] = useState(true);
+  const [count, setCount] = useState(1);
+  const [modifier, setModifier] = useState(0);
+  const [mode, setMode] = useState<RollMode>('normal');
+  const [custom, setCustom] = useState('');
+
+  function rollQuick(sides: number) {
+    if (mode !== 'normal') { sendAbility(mode, modifier); return; } // ability checks are d20-only
+    const mod = modifier > 0 ? `+${modifier}` : modifier < 0 ? `${modifier}` : '';
+    sendRoll(`${count}d${sides}${mod}`);
+  }
+
+  function rollCustom() {
+    const expr = custom.trim();
+    if (!expr) return;
+    if (mode !== 'normal') { sendAbility(mode, modifier); setCustom(''); return; }
+    sendRoll(expr); // server validates the expression; bad ones come back as an error
+    setCustom('');
+  }
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -82,6 +106,89 @@ export default function ChatPanel() {
           );
         })}
         <div ref={bottomRef} />
+      </div>
+
+      {/* Quick actions: dice buttons instead of typed commands */}
+      <div className="border-t border-gold/20 bg-wood/50 px-3">
+        <button
+          className="w-full text-left py-1.5 text-xs font-display text-gold/90 hover:text-gold flex items-center gap-2"
+          onClick={() => setShowActions((v) => !v)}
+        >
+          ⚔ Quick Actions
+          <span className="text-parchment-dim/60 text-[10px] font-sans">{showActions ? '▾ hide' : '▸ show'}</span>
+        </button>
+
+        {showActions && (
+          <div className="pb-2.5 space-y-2 fade-in-up">
+            {/* Row 1: count, dice, modifier, mode */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1 text-xs text-parchment-dim">
+                <button className="w-6 h-6 rounded border border-gold/30 text-gold hover:bg-gold/10" onClick={() => setCount((c) => Math.max(1, c - 1))}>−</button>
+                <span className="w-5 text-center text-gold-bright">{count}</span>
+                <button className="w-6 h-6 rounded border border-gold/30 text-gold hover:bg-gold/10" onClick={() => setCount((c) => Math.min(10, c + 1))}>+</button>
+              </div>
+              {QUICK_DICE.map((s) => (
+                <button
+                  key={s}
+                  onClick={() => rollQuick(s)}
+                  title={mode !== 'normal' ? 'Ability mode rolls a single d20' : `Roll ${count}d${s}${modifier ? (modifier > 0 ? `+${modifier}` : modifier) : ''}`}
+                  className="px-2 py-1 rounded border border-gold/25 bg-black/25 text-xs text-parchment hover:border-gold hover:text-gold-bright transition-colors"
+                >
+                  d{s === 100 ? '%' : s}
+                </button>
+              ))}
+              <span className="text-parchment-dim/50 text-[10px] mx-1">mod</span>
+              <input
+                type="number" min={-20} max={20}
+                className="input-rune !py-0.5 !px-1.5 w-14 text-center text-xs"
+                value={modifier}
+                onChange={(e) => setModifier(Math.max(-20, Math.min(20, parseInt(e.target.value, 10) || 0)))}
+              />
+              <div className="flex rounded border border-gold/25 overflow-hidden ml-1">
+                {([['normal', 'Normal'], ['advantage', 'Adv'], ['disadvantage', 'Dis']] as const).map(([m, label]) => (
+                  <button
+                    key={m}
+                    onClick={() => setMode(m)}
+                    className={`px-2 py-1 text-[10px] transition-colors ${mode === m ? 'bg-gold/20 text-gold-bright' : 'text-parchment-dim hover:text-parchment'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Row 2: custom expression + initiative shortcut */}
+            <div className="flex gap-1.5">
+              <input
+                className="input-rune flex-1 !py-1 text-xs"
+                placeholder="Custom expression — e.g. 3d8+2, 4d6kh3, 2d10-1…"
+                value={custom}
+                onChange={(e) => setCustom(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); rollCustom(); } }}
+                maxLength={64}
+              />
+              <button className="btn-gold text-xs px-3" onClick={rollCustom} disabled={!custom.trim() && mode === 'normal'}>
+                🎲 Roll
+              </button>
+              <button
+                className="btn-ghost text-xs px-3"
+                title="Roll initiative: 1d20 + your modifier"
+                onClick={() => {
+                  const mod = modifier > 0 ? `+${modifier}` : modifier < 0 ? `${modifier}` : '';
+                  sendRoll(`1d20${mod}`);
+                }}
+              >
+                ⚡ Init
+              </button>
+            </div>
+
+            {mode !== 'normal' && (
+              <p className="text-[10px] text-arcane-bright/80 font-fell italic">
+                {mode === 'advantage' ? '⚜ Advantage' : '⚜ Disadvantage'} mode: every roll is 2d20, the server keeps the {mode === 'advantage' ? 'highest' : 'lowest'} die + your modifier.
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       <form onSubmit={submit} className="border-t border-gold/20 p-3 flex gap-2">

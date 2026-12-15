@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Character } from '../lib/types';
 import { STAT_KEYS, statLabel } from '../lib/types';
 import { createCharacter, emptyCharacter, type CharacterInput } from '../lib/characters';
+import CharacterModel from './CharacterModel';
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
@@ -104,6 +105,14 @@ export default function CharacterCreator({ campaignId, userId, onCreated, onClos
       </div>
 
       <textarea className="input-rune min-h-20 mb-4" placeholder="Biography (optional)" value={input.biography} onChange={(e) => set('biography', e.target.value)} />
+
+      {/* Live 3D preview: the hero reshapes as you type race & class */}
+      <div className="panel-inset mb-4 relative">
+        <CharacterModel race={input.race} cls={input.cls} className="w-full h-64" />
+        <p className="absolute top-2 inset-x-0 text-center text-[10px] text-parchment-dim/70 font-fell italic pointer-events-none">
+          your hero takes shape — try “elf” + “wizard”, “dwarf” + “fighter”…
+        </p>
+      </div>
 
       {error && <p className="text-burgundy-bright text-sm mb-3">{error}</p>}
       <div className="flex gap-3 justify-end">
