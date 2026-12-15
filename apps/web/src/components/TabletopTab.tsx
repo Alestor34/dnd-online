@@ -131,7 +131,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
           <h2 className="font-display text-gold text-lg">The Tabletop</h2>
           <p className="text-xs text-parchment-dim">Select one of your tokens, then choose a square to move it.</p>
         </div>
-        <div className="flex items-center gap-2">{map && <button className="btn-ghost text-xs px-3 py-1.5" onClick={() => refresh().catch((e) => setError(e.message ?? 'Refresh failed'))} disabled={busy}>↻ Refresh</button>}{isGM && <button className="btn-gold text-xs px-3 py-1.5" onClick={createBlankMap} disabled={busy}>+ New map</button>}</div>
+        <div className="flex items-center gap-2">{map && <button className="btn-ghost text-xs px-3 py-1.5" onClick={() => refresh().catch((e) => setError(e instanceof Error ? e.message : 'Refresh failed'))} disabled={busy}>↻ Refresh</button>}{isGM && <button className="btn-gold text-xs px-3 py-1.5" onClick={createBlankMap} disabled={busy}>+ New map</button>}</div>
       </div>
       {error && <p className="text-xs text-burgundy-bright">{error}</p>}
       {isGM && maps.length > 1 && (
