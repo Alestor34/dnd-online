@@ -818,7 +818,7 @@ export class CampaignRoom {
       for (const creature of creatures) {
         const conditions = Array.isArray(creature.data.conditions) ? creature.data.conditions as ConditionState[] : [];
         const nextConditions = conditions.flatMap((c) => c.name === 'exhaustion' ? ((c.level ?? 1) > 1 ? [{ ...c, level: (c.level ?? 1) - 1 }] : []) : [c]);
-        await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(creature.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, { method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ data: { ...creature.data, conditions, concentration: null } }) });
+        await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(creature.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, { method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ data: { ...creature.data, conditions: nextConditions, concentration: null } }) });
       }
       const combat = await this.readCombatState();
       if (combat) await this.writeCombatState({ ...combat, active: false, log: [...(combat.log ?? []), { id: crypto.randomUUID(), text: 'The GM granted a long rest. Hit points and spell slots are restored; concentration ends.', ts: Date.now() }].slice(-100) }, client.userId);
