@@ -2,8 +2,8 @@
  * Procedural die geometry + face metadata for 3D dice.
  *
  * Every supported die (d4/d6/d8/d10/d12/d20) is built from explicit faces so
- * the physics layer can later align a settled die to the server's authoritative
- * value. Face extraction groups coplanar triangles by normal; labels are placed
+ * the physics layer can identify which face is physically uppermost when a
+ * die settles. Face extraction groups coplanar triangles by normal; labels are placed
  * at each face center, oriented along the face normal.
  *
  * d10 is a pentagonal trapezohedron (the real d10 shape), built from two rings
