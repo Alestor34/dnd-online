@@ -248,6 +248,9 @@ export class CampaignRoom {
       case 'combat.cast':
         await this.handleCombatCast(client, msg.payload as { targetId?: string; spell?: string });
         break;
+      case 'combat.action':
+        await this.handleCombatTacticalAction(client, msg.payload as { action?: string });
+        break;
       case 'combat.condition':
         await this.handleCombatCondition(client, msg.payload as { targetId?: string; condition?: string; remove?: boolean; rounds?: number; level?: number });
         break;
@@ -660,6 +663,20 @@ export class CampaignRoom {
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Spell failed' } }); }
   }
 
+  private async handleCombatTacticalAction(client: Client, payload: { action?: string }) {
+    try {
+      const { combat, actor, token, conditions } = await this.getActingCombatant(client);
+      if (actor.actionUsed) throw new Error('Your Action has already been used this turn');
+      const action = String(payload?.action ?? '').toLowerCase();
+      if (action !== 'dash' && action !== 'disengage') throw new Error('Choose Dash or Disengage');
+      const nextCombatants = combat.combatants.map((c: Record<string, any>) => c.id === actor.id
+        ? { ...c, actionUsed: true, ...(action === 'disengage' ? { disengaged: true } : { dash: true }) }
+        : c);
+      const event = { id: crypto.randomUUID(), kind: 'action', actorId: token.id, action, ts: Date.now() };
+      await this.writeCombatState({ ...combat, combatants: nextCombatants, events: [...(combat.events ?? []).slice(-49), event], log: [...(combat.log ?? []), { id: event.id, text: `${token.name} takes the ${action} action.`, ts: event.ts }].slice(-100) }, client.userId);
+    } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Combat action failed' } }); }
+  }
+
   private async handleCombatCondition(client: Client, payload: { targetId?: string; condition?: string; remove?: boolean; rounds?: number; level?: number }) {
     try {
       if (!await this.hasCurrentGMRole(client)) throw new Error('Only the GM can change conditions');
@@ -795,7 +812,7 @@ export class CampaignRoom {
       }
       const next = ((combat.turn ?? 0) + 1) % combat.combatants.length;
       const round = (next === 0) ? (combat.round ?? 1) + 1 : (combat.round ?? 1);
-      const combatants = combat.combatants.map((c: Record<string, any>, i: number) => i === next ? { ...c, movementUsed: 0, actionUsed: false, bonusActionUsed: false, reactionUsed: false } : c);
+      const combatants = combat.combatants.map((c: Record<string, any>, i: number) => i === next ? { ...c, movementUsed: 0, actionUsed: false, bonusActionUsed: false, reactionUsed: false, disengaged: false, dash: false } : c);
       const log = [...(combat.log ?? []), { id: crypto.randomUUID(), text: `Round ${round}: ${combatants[next].name}'s turn.`, ts: Date.now() }].slice(-100);
       await this.writeCombatState({ ...combat, combatants, turn: next, round, log }, client.userId);
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Could not advance turn' } }); }
@@ -868,11 +885,14 @@ export class CampaignRoom {
           `campaign_id=eq.${encodeURIComponent(client.campaignId)}&map_id=eq.${encodeURIComponent(token.map_id)}&select=id,x,y,kind,character_id,name,data`);
         const occupied = new Set(allTokens.filter((t) => t.id !== tokenId).map((t) => `${Number(t.x)},${Number(t.y)}`));
         const blocked = new Set<string>((combat.mapId === token.map_id ? combat.terrain?.blocked ?? [] : []) as string[]);
-        const path = findGridPath({ x: Number(token.x), y: Number(token.y) }, { x, y }, map.cells_wide, map.cells_high, blocked, occupied, Math.max(0, speed - used), 5);
+        const movementAllowance = speed + (actor.dash ? speed : 0);
+        const path = findGridPath({ x: Number(token.x), y: Number(token.y) }, { x, y }, map.cells_wide, map.cells_high, blocked, occupied, Math.max(0, movementAllowance - used), 5);
         if (!path) { this.sendTo(client.ws, { type: 'error', payload: { message: 'No legal path within remaining movement. Obstacles and occupied squares block movement.' } }); return; }
         actor.movementUsed = used + path.costFeet;
         combat.combatants[combat.turn ?? 0] = actor;
 
+        // Disengage suppresses opportunity attacks until the end of this turn.
+        if (!actor.disengaged) {
         // Leaving an enemy's reach provokes one reaction attack per enemy.
         const moverTeam = String(token.data?.team ?? (token.kind === 'pc' ? 'party' : 'hostile'));
         for (const enemy of allTokens) {
@@ -928,6 +948,7 @@ export class CampaignRoom {
           const reactionEvent = { id: crypto.randomUUID(), kind: 'opportunity-attack', actorId: enemy.id, targetId: tokenId, hit: damage > 0, damage, ts: Date.now() };
           combat.events = [...(combat.events ?? []).slice(-49), reactionEvent];
           combat.log = [...(combat.log ?? []), { id: reactionEvent.id, text: `${enemy.name} makes an opportunity attack against ${token.name}${damage ? ` for ${damage} damage` : ' and misses'}.`, ts: reactionEvent.ts }].slice(-100);
+        }
         }
       }
       const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(tokenId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
