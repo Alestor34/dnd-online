@@ -84,6 +84,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const sendTokenMove = useRoom((s) => s.sendTokenMove);
+  const sendCombat = useRoom((s) => s.sendCombat);
   const tokenEvent = useRoom((s) => s.gameState.token as { tokenId?: string; x?: number; y?: number } | undefined);
   const combat = useRoom((s) => s.gameState.combat as { combatants?: Combatant[]; round?: number; turn?: number } | undefined);
 
@@ -173,6 +174,23 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
     setSelected(null);
   }
 
+  function addSelectedToInitiative() {
+    if (!isGM || !selectedToken) return;
+    const existing = combat?.combatants ?? [];
+    if (existing.some((entry) => entry.id === selectedToken.id)) return;
+    sendCombat({ combatants: [...existing, { id: selectedToken.id, name: selectedToken.name, bonus: 0, init: null }], round: combat?.round ?? 1, turn: combat?.turn ?? 0 });
+  }
+
+  async function adjustMonsterHp(delta: number) {
+    if (!isGM || !selectedToken || selectedToken.kind !== 'monster') return;
+    const maxHp = Number(selectedToken.data.maxHp ?? selectedToken.data.hp ?? 1);
+    const hp = Math.max(0, Math.min(maxHp, Number(selectedToken.data.hp ?? maxHp) + delta));
+    const nextData = { ...selectedToken.data, hp };
+    const { error: updateError } = await supabase.from('tokens').update({ data: nextData }).eq('id', selectedToken.id);
+    if (updateError) setError(updateError.message);
+    else setTokens((prev) => prev.map((token) => token.id === selectedToken.id ? { ...token, data: nextData } : token));
+  }
+
   async function activateMap(id: string) {
     if (!isGM) return;
     setBusy(true);
@@ -219,7 +237,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
           <div className="flex flex-wrap gap-2 items-center mt-2 text-xs">
             {selectedToken ? <><span className="text-gold">Selected: {selectedToken.name}</span><button className="btn-ghost px-2 py-1" onClick={() => setSelected(null)}>Cancel</button><span className="text-parchment-dim">Click a square on the ground to move.</span></> : <span className="text-parchment-dim">Select a miniature to inspect or move it.</span>}
           </div>
-          {selectedToken && <div className="mt-2 rounded border border-gold/20 bg-black/20 p-2 flex flex-wrap gap-3 text-xs"><strong className="text-gold">{selectedToken.name}</strong><span className="text-parchment-dim capitalize">{selectedToken.kind}</span>{selectedToken.kind === 'monster' && <><span className="text-parchment">HP {String(selectedToken.data.hp ?? '—')} / {String(selectedToken.data.maxHp ?? '—')}</span><span className="text-parchment">AC {String(selectedToken.data.ac ?? '—')}</span><span className="text-parchment">Speed {String(selectedToken.data.speed ?? '—')} ft</span></>}</div>}
+          {selectedToken && <div className="mt-2 rounded border border-gold/20 bg-black/20 p-2 flex flex-wrap gap-3 text-xs"><strong className="text-gold">{selectedToken.name}</strong><span className="text-parchment-dim capitalize">{selectedToken.kind}</span>{selectedToken.kind === 'monster' && <><span className="text-parchment">HP {String(selectedToken.data.hp ?? '—')} / {String(selectedToken.data.maxHp ?? '—')}</span><span className="text-parchment">AC {String(selectedToken.data.ac ?? '—')}</span><span className="text-parchment">Speed {String(selectedToken.data.speed ?? '—')} ft</span>{isGM && <><button className="btn-ghost px-2 py-1" onClick={() => void adjustMonsterHp(-1)}>− HP</button><button className="btn-ghost px-2 py-1" onClick={() => void adjustMonsterHp(1)}>+ HP</button><button className="btn-gold px-2 py-1" onClick={addSelectedToInitiative} disabled={(combat?.combatants ?? []).some((entry) => entry.id === selectedToken.id)}>Add to initiative</button></>}</>}</div>}
         </div>
       )}
       {combat?.combatants?.length ? <section className="panel-inset p-3"><div className="flex items-center justify-between mb-2"><h3 className="font-display text-gold text-sm">Combat order</h3><span className="text-[10px] text-parchment-dim">Round {combat.round ?? 1}</span></div><ol className="grid gap-1 sm:grid-cols-2">{[...combat.combatants].sort((a, b) => (b.init ?? -999) - (a.init ?? -999)).map((entry, index) => <li key={entry.id} className={`flex items-center gap-2 rounded px-2 py-1 text-xs ${index === (combat.turn ?? 0) ? 'bg-gold/15 text-gold' : 'text-parchment-dim'}`}><span className="w-5 text-center">{index + 1}.</span><span className="flex-1">{entry.name}</span><span>{entry.init ?? '—'}</span>{index === (combat.turn ?? 0) && <span className="text-[9px] uppercase">Current</span>}</li>)}</ol></section> : null}
