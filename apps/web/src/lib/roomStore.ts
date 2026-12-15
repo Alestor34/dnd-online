@@ -52,7 +52,7 @@ interface RoomState {
   sendCombatCondition: (payload: { targetId: string; condition: string; remove?: boolean; rounds?: number; level?: number }) => void;
   sendCombatTerrain: (x: number, y: number) => void;
   sendCombatLongRest: () => void;
-  sendCombatTacticalAction: (action: 'dash' | 'disengage') => void;
+  sendCombatTacticalAction: (action: 'dash' | 'disengage' | 'dodge') => void;
   sendTokenMove: (tokenId: string, x: number, y: number) => void;
   sendVoiceSignal: (to: string | null, data: unknown) => void;
   setVoiceListener: (fn: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null) => void;
