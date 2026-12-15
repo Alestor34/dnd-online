@@ -371,13 +371,12 @@ export class CampaignRoom {
     return { combat, actor, token };
   }
 
-  private async persistTargetHp(target: { id: string; kind: string; character_id: string | null; data: Record<string, unknown> }, hp: { current: number; max: number; temp: number }) {
+  private async persistTargetHp(campaignId: string, target: { id: string; kind: string; character_id: string | null; data: Record<string, unknown> }, hp: { current: number; max: number; temp: number }) {
     if (target.kind === 'pc' && target.character_id) {
       const rows = await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=hit_points&limit=1`);
       if (!rows[0]) throw new Error('Target character not found');
-      const next = applyDamage(rows[0].hit_points, Math.max(0, 0)).hitPoints;
-      const updated = { ...next, ...hp };
-      const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(this.currentCampaignId)}`, {
+      const updated = hp;
+      const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(campaignId)}`, {
         method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ hit_points: updated }),
       });
@@ -403,11 +402,10 @@ export class CampaignRoom {
       const distance = gridDistanceFeet(Number(token.x), Number(token.y), Number(target.x), Number(target.y), 5);
       if (distance > 5) throw new Error('Target is outside melee reach (5 ft)');
       let str = 10, dex = 10, level = 1, proficiency = 2, ac = Number(target.data?.ac ?? 10);
-      let attackerOwner: string | null = null;
       if (token.character_id) {
         const chars = await this.supabaseRows<{ stats: Record<string, number>; level: number; owner_id: string }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,level,owner_id&limit=1`);
         if (!chars[0]) throw new Error('Attacking character not found');
-        str = Number(chars[0].stats.str); dex = Number(chars[0].stats.dex); level = Number(chars[0].level); attackerOwner = chars[0].owner_id;
+        str = Number(chars[0].stats.str); dex = Number(chars[0].stats.dex); level = Number(chars[0].level);
       } else {
         str = Number(token.data?.str ?? 12); dex = Number(token.data?.dex ?? 10);
       }
@@ -439,7 +437,7 @@ export class CampaignRoom {
         damage = Math.max(0, dmg.total);
         const applied = applyDamage(hp, damage);
         hp = applied.hitPoints;
-        await this.persistTargetHp(target, hp);
+        await this.persistTargetHp(client.campaignId, target, hp);
       }
       const nextCombatants = combat.combatants.map((c: Record<string, any>) => c.id === actor.id ? { ...c, actionUsed: true } : c);
       const event = { id: crypto.randomUUID(), kind: 'attack', actorId: token.id, targetId, weapon, hit, critical, attackTotal: attack.total, natural, damage, targetHp: hp, ts: Date.now() };
@@ -482,7 +480,7 @@ export class CampaignRoom {
           ? (await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=hit_points&limit=1`))[0]?.hit_points
           : { current: Number(target.data.hp ?? 1), max: Number(target.data.maxHp ?? target.data.hp ?? 1), temp: Number(target.data.tempHp ?? 0) };
         if (!hp) throw new Error('Target hit points not found');
-        await this.persistTargetHp(target, applyDamage(hp, damage).hitPoints);
+        await this.persistTargetHp(client.campaignId, target, applyDamage(hp, damage).hitPoints);
       }
       const nextCombatants = combat.combatants.map((c: Record<string, any>) => c.id === actor.id ? { ...c, actionUsed: true } : c);
       const event = { id: crypto.randomUUID(), kind: 'spell', actorId: token.id, targetId, spell: spell.name, hit, natural, attackTotal: attack.total, damage, ts: Date.now() };
