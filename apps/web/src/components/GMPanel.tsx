@@ -82,7 +82,7 @@ function EncounterTracker({ userId, playerName, combat, push }: { userId: string
       const res = await fetch(`${API_URL}/api/roll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expression: c.bonus ? `1d20+(${c.bonus})` : '1d20', rollerId: userId, rollerName: playerName }),
+        body: JSON.stringify({ expression: c.bonus ? `1d20${c.bonus > 0 ? '+' : ''}${c.bonus}` : '1d20', rollerId: userId, rollerName: playerName }),
       });
       if (!res.ok) return null;
       const r = (await res.json()) as { total: number };
