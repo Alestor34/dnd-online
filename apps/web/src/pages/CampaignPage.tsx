@@ -16,7 +16,8 @@ export default function CampaignPage() {
   const { id } = useParams<{ id: string }>();
   const { session } = useAuth();
   const { conn, connect, disconnect, presence, myUserId, messages } = useRoom();
-  const [members, setMembers] = useState<CampaignMember[]>([]);\n  const [campaignName, setCampaignName] = useState('Campaign');
+  const [members, setMembers] = useState<CampaignMember[]>([]);
+  const [campaignName, setCampaignName] = useState('Campaign');
   const [invites, setInvites] = useState<Invitation[]>([]);
   const [isGM, setIsGM] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
