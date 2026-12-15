@@ -48,6 +48,11 @@ interface RoomState {
   sendCharacterCheck: (characterId: string, skill?: string, ability?: string, mode?: 'normal' | 'advantage' | 'disadvantage', kind?: 'skill' | 'ability' | 'save') => void;
   sendCombat: (data: unknown) => void;
   sendCombatCommand: (command: 'start' | 'next') => void;
+  sendCombatAction: (action: 'attack' | 'cast', payload: { targetId?: string; weapon?: string; spell?: string }) => void;
+  sendCombatCondition: (payload: { targetId: string; condition: string; remove?: boolean; rounds?: number; level?: number }) => void;
+  sendCombatTerrain: (x: number, y: number) => void;
+  sendCombatLongRest: () => void;
+  sendCombatTacticalAction: (action: 'dash' | 'disengage' | 'dodge') => void;
   sendTokenMove: (tokenId: string, x: number, y: number) => void;
   sendVoiceSignal: (to: string | null, data: unknown) => void;
   setVoiceListener: (fn: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null) => void;
@@ -224,6 +229,26 @@ export const useRoom = create<RoomState>((set, get) => ({
 
   sendTokenMove(tokenId, x, y) {
     get().socket?.send({ type: 'token.move', payload: { tokenId, x, y } });
+  },
+
+  sendCombatAction(action, payload) {
+    get().socket?.send({ type: action === 'attack' ? 'combat.attack' : 'combat.cast', payload });
+  },
+
+  sendCombatCondition(payload) {
+    get().socket?.send({ type: 'combat.condition', payload });
+  },
+
+  sendCombatTerrain(x, y) {
+    get().socket?.send({ type: 'combat.terrain', payload: { x, y } });
+  },
+
+  sendCombatLongRest() {
+    get().socket?.send({ type: 'combat.long-rest' });
+  },
+
+  sendCombatTacticalAction(action) {
+    get().socket?.send({ type: 'combat.action', payload: { action } });
   },
 
   sendCombatCommand(command) {

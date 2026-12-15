@@ -259,6 +259,44 @@ export default function CharacterSheet({ character, isOwner, canRoll = isOwner, 
         </div>
       </div>
 
+      {/* Spell slots */}
+      <section className="panel-inset p-3 mb-4">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <h3 className="font-display text-gold text-sm">Spell Slots</h3>
+          {isOwner && <button className="btn-ghost text-[10px] px-2 py-1" onClick={() => patch({ spell_slots: [...(draft.spell_slots ?? []), { level: Math.max(1, Math.min(9, Math.max(0, ...(draft.spell_slots ?? []).map((s) => s.level)) + 1)), max: 2, used: 0 }] })} disabled={(draft.spell_slots ?? []).length >= 9}>+ Add slot level</button>}
+        </div>
+        {(draft.spell_slots ?? []).length ? <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {[...(draft.spell_slots ?? [])].sort((a, b) => a.level - b.level).map((slot) => (
+            <div key={slot.level} className="rounded border border-gold/20 p-2 flex items-center justify-between gap-2 text-xs">
+              <strong className="text-parchment">Level {slot.level}</strong>
+              {isOwner ? <>
+                <label className="text-parchment-dim">Max <input type="number" min={0} max={20} className="input-rune !py-0 w-12 text-center" value={slot.max} onChange={(e) => patch({ spell_slots: (draft.spell_slots ?? []).map((v) => v.level === slot.level ? { ...v, max: Math.max(0, Math.min(20, Number(e.target.value) || 0)), used: Math.min(v.used, Math.max(0, Number(e.target.value) || 0)) } : v) })} /></label>
+                <label className="text-parchment-dim">Used <input type="number" min={0} max={slot.max} className="input-rune !py-0 w-12 text-center" value={slot.used} onChange={(e) => patch({ spell_slots: (draft.spell_slots ?? []).map((v) => v.level === slot.level ? { ...v, used: Math.max(0, Math.min(v.max, Number(e.target.value) || 0)) } : v) })} /></label>
+              </> : <span className="text-gold">{Math.max(0, slot.max - slot.used)} / {slot.max} available</span>}
+            </div>
+          ))}
+        </div> : <p className="text-xs text-parchment-dim">No spell slots configured. The character owner can add slot levels and set maximum uses here.</p>}
+        {draft.concentration?.spell && <p className="text-xs text-arcane-bright mt-2">Concentrating on {draft.concentration.spell}.</p>}
+      </section>
+
+      {/* Damage defenses */}
+      <section className="panel-inset p-3 mb-4">
+        <h3 className="font-display text-gold text-sm mb-2">Damage Defenses</h3>
+        <p className="text-[10px] text-parchment-dim mb-2">Enter damage types separated by commas. These affect damage resolution during combat.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {([
+            ['damage_resistances', 'Resistances'],
+            ['damage_vulnerabilities', 'Vulnerabilities'],
+            ['damage_immunities', 'Immunities'],
+          ] as const).map(([field, label]) => (
+            <label key={field} className="text-[10px] text-parchment-dim">{label}
+              {isOwner ? <input className="input-rune mt-1 text-xs" value={(draft[field] ?? []).join(', ')} onChange={(e) => patch({ [field]: e.target.value.split(',').map((v) => v.trim().toLowerCase()).filter(Boolean) } as Partial<Character>)} placeholder="fire, cold…" />
+                : <p className="text-xs text-parchment mt-1">{(draft[field] ?? []).join(', ') || 'None'}</p>}
+            </label>
+          ))}
+        </div>
+      </section>
+
       {/* Spells and gear */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
         <section className="panel-inset p-3 min-w-0">
