@@ -410,7 +410,7 @@ export class CampaignRoom {
         str = Number(token.data?.str ?? 12); dex = Number(token.data?.dex ?? 10);
       }
       if (target.character_id) {
-        const chars = await this.supabaseRows<{ armor_class: number; hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=armor_class,hit_points&limit=1`);
+        const chars = await this.supabaseRows<{ armor_class: number; hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=armor_class,hit_points&limit=1`);
         if (chars[0]) ac = Number(chars[0].armor_class);
       }
       const weapon = String(payload?.weapon ?? 'longsword').toLowerCase();
@@ -429,7 +429,7 @@ export class CampaignRoom {
       let damage = 0;
       let hp = { current: Number(target.data?.hp ?? 1), max: Number(target.data?.maxHp ?? target.data?.hp ?? 1), temp: Number(target.data?.tempHp ?? 0) };
       if (target.character_id) {
-        const chars = await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=hit_points&limit=1`);
+        const chars = await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=hit_points&limit=1`);
         if (chars[0]) hp = chars[0].hit_points;
       }
       if (hit) {
@@ -452,7 +452,7 @@ export class CampaignRoom {
       const spellName = String(payload?.spell ?? '').trim().toLowerCase();
       const spell = CANTRIPS[spellName];
       if (!spell) throw new Error('Choose a supported 2024 cantrip: Fire Bolt, Ray of Frost, or Eldritch Blast');
-      const chars = await this.supabaseRows<{ owner_id: string; level: number; stats: Record<string, number>; spells: unknown[] }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id,level,stats,spells&limit=1`);
+      const chars = await this.supabaseRows<{ owner_id: string; level: number; stats: Record<string, number>; spells: unknown[]; cls: string }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id,level,stats,spells,cls&limit=1`);
       const character = chars[0];
       if (!character || (!await this.hasCurrentGMRole(client) && character.owner_id !== client.userId)) throw new Error('You cannot cast for this character');
       const known = (character.spells ?? []).some((entry) => (typeof entry === 'string' ? entry : String((entry as { name?: string })?.name ?? '')).trim().toLowerCase() === spellName);
@@ -463,10 +463,14 @@ export class CampaignRoom {
       if (!target || target.map_id !== token.map_id || target.id === token.id) throw new Error('Choose a valid target on this map');
       const distance = gridDistanceFeet(Number(token.x), Number(token.y), Number(target.x), Number(target.y), 5);
       if (distance > spell.rangeFeet) throw new Error('Target is outside spell range');
-      const abilityMod = abilityModifier(Number(character.stats[spell.attackAbility]));
+      const className = String(character.cls ?? '').toLowerCase();
+      const spellAbility = ['wizard', 'artificer'].includes(className) ? 'int'
+        : ['cleric', 'druid', 'ranger'].includes(className) ? 'wis'
+        : ['bard', 'paladin', 'sorcerer', 'warlock'].includes(className) ? 'cha' : spell.attackAbility;
+      const abilityMod = abilityModifier(Number(character.stats[spellAbility]));
       const bonus = abilityMod + proficiencyBonus(character.level);
       const ac = target.character_id
-        ? (await this.supabaseRows<{ armor_class: number }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=armor_class&limit=1`))[0]?.armor_class ?? Number(target.data?.ac ?? 10)
+        ? (await this.supabaseRows<{ armor_class: number }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=armor_class&limit=1`))[0]?.armor_class ?? Number(target.data?.ac ?? 10)
         : Number(target.data?.ac ?? 10);
       const attack = rollDice(`1d20${bonus >= 0 ? '+' : ''}${bonus}`, client.userId, client.name);
       const natural = attack.rolls[0]?.value ?? 0;
