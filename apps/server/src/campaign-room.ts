@@ -3,14 +3,14 @@
  * Responsibilities:
  *  - Real-time WebSocket hub (chat, dice results, token moves, fog of war,
  *    combat updates, WebRTC voice signaling relay).
- *  - Authoritative server-side dice rolling (clients never self-report results).
+ *  - Physical browser dice with server-validated result storage and broadcast.
  *  - Presence (online/offline, mic state, push-to-talk).
  *  - Ephemeral game-state cache + recent chat history in SQLite storage
  *    (Durable Objects SQLite backend - available on the Workers Free plan).
  *  - Membership enforcement: every connection is verified against Supabase
  *    Auth (JWT) AND the campaign_members table before joining.
  */
-import { rollDice, rollAbility, DiceRollResult } from './dice';
+import { rollDice, DiceRollResult } from './dice';
 
 export interface Env {
   SUPABASE_URL: string;
