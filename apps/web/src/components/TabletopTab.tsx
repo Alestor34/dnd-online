@@ -3,6 +3,8 @@ import { supabase } from '../lib/supabase';
 import { useRoom } from '../lib/roomStore';
 import { listCharacters } from '../lib/characters';
 import type { Character } from '../lib/types';
+import { Canvas } from '@react-three/fiber';
+import { Hero, figureSpec } from './CharacterModel';
 
 interface GameMap { id: string; name: string; image_path: string; cells_wide: number; cells_high: number; grid_size: number; is_active: boolean }
 interface GameToken { id: string; map_id: string; character_id: string | null; name: string; kind: 'pc' | 'npc' | 'monster'; x: number; y: number; color: string; data: Record<string, unknown> }
@@ -147,15 +149,30 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
             <h3 className="font-display text-parchment">{map.name}</h3>
             <span className="text-[10px] text-parchment-dim">{map.cells_wide} × {map.cells_high} squares</span>
           </div>
-          <div className="relative w-full overflow-hidden rounded border border-gold/30 bg-[#171511]" style={{ aspectRatio: `${map.cells_wide} / ${map.cells_high}`, backgroundImage: imageUrl ? `linear-gradient(#17151166,#17151166),url("${imageUrl}")` : undefined, backgroundSize: 'cover', backgroundPosition: 'center' }}>
+          <div className="relative w-full overflow-hidden rounded border border-gold/30 bg-[#171511]" style={{ aspectRatio: `${map.cells_wide} / ${map.cells_high}`, backgroundImage: imageUrl ? `linear-gradient(#17151166,#17151166),url("${imageUrl}")` : 'radial-gradient(ellipse at center, #51412b 0%, #211b14 75%)', backgroundSize: 'cover', backgroundPosition: 'center' }}>
             <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${map.cells_wide}, minmax(0,1fr))`, gridTemplateRows: `repeat(${map.cells_high}, minmax(0,1fr))` }}>
               {Array.from({ length: map.cells_wide * map.cells_high }, (_, i) => {
                 const x = i % map.cells_wide, y = Math.floor(i / map.cells_wide);
                 return <button key={i} aria-label={`Move selected token to ${x + 1}, ${y + 1}`} onClick={() => moveSelected(x, y)} className="border border-white/10 hover:bg-gold/15 focus:bg-gold/20" />;
               })}
             </div>
+            <div className="absolute inset-0 pointer-events-none z-[2]">
+              <Canvas orthographic camera={{ position: [0, 25, 10], zoom: 30, near: 0.1, far: 100 }} gl={{ alpha: true, antialias: true }} dpr={[1, 1.5]}>
+                <ambientLight intensity={1.1} />
+                <directionalLight position={[4, 12, 5]} intensity={1.8} castShadow />
+                <gridHelper args={[Math.max(map.cells_wide, map.cells_high), Math.max(map.cells_wide, map.cells_high), "#c9a227", "#8a7958"]} position={[0, 0.02, 0]} />
+                {mapTokens.map((token) => {
+                  const linked = token.character_id ? characters.find((character) => character.id === token.character_id) : undefined;
+                  const race = linked?.race || (token.kind === "monster" ? "Orc" : "Human");
+                  const cls = linked?.cls || (token.kind === "monster" ? "Barbarian" : "Fighter");
+                  return <group key={token.id} position={[token.x - (map.cells_wide - 1) / 2, 0, token.y - (map.cells_high - 1) / 2]} scale={0.48}>
+                    <Hero spec={figureSpec(race, cls)} />
+                  </group>;
+                })}
+              </Canvas>
+            </div>
             {mapTokens.map((t) => (
-              <button key={t.id} onClick={() => { if (canMoveToken(t)) setSelected(t.id); }} title={canMoveToken(t) ? t.name : `${t.name} · GM controlled`} className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 sm:w-8 sm:h-8 rounded-full border-2 shadow-lg flex items-center justify-center text-[10px] text-white ${selected === t.id ? 'ring-2 ring-white scale-110' : canMoveToken(t) ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'}`}
+              <button key={t.id} onClick={() => { if (canMoveToken(t)) setSelected(t.id); }} title={canMoveToken(t) ? t.name : `${t.name} · GM controlled`} className={`absolute -translate-x-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12 rounded-full border-2 bg-transparent shadow-[0_0_12px_rgba(0,0,0,.7)] flex items-center justify-center text-[9px] text-transparent ${selected === t.id ? 'ring-2 ring-white scale-110' : canMoveToken(t) ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'}`}
                 style={{ left: `${((t.x + 0.5) / map.cells_wide) * 100}%`, top: `${((t.y + 0.5) / map.cells_high) * 100}%`, backgroundColor: t.color || '#c9a227', borderColor: t.kind === 'monster' ? '#e28b8b' : '#e5c76b' }}>
                 {t.kind === 'monster' ? '☠' : t.kind === 'npc' ? '♟' : '♙'}
               </button>
