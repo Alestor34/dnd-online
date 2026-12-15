@@ -35,6 +35,17 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
 
   useEffect(() => { reload(); /* eslint-disable-next-line */ }, [campaignId]);
 
+  function classIcon(cls: string) {
+    const name = cls.toLowerCase();
+    if (name.includes('wizard')) return '✨';
+    if (name.includes('cleric')) return '🌟';
+    if (name.includes('rogue')) return '🍃';
+    if (name.includes('bard')) return '🎼';
+    if (name.includes('druid')) return '🌿';
+    if (name.includes('fighter')) return '🛡️';
+    return '🧙';
+  }
+
   function handleSaved(saved: Character) {
     setCharacters((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
     setViewing(saved);
@@ -65,10 +76,10 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
   }
 
   return (
-    <div className="p-4 max-w-4xl mx-auto w-full">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="font-display text-gold text-lg">Party Characters</h2>
-        <button className="btn-gold text-sm" onClick={() => setCreating(true)}>+ New Character</button>
+    <div className="p-3 sm:p-5 max-w-5xl mx-auto w-full fade-in-up">
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <div><h2 className="font-display text-gold text-lg">The Adventuring Party</h2><p className="text-xs text-parchment-dim mt-1">Open a sheet, manage your hero, or choose who you play.</p></div>
+        <button className="btn-gold text-xs sm:text-sm shrink-0" onClick={() => setCreating(true)}>+ Create Hero</button>
       </div>
 
       {error && <p className="text-burgundy-bright text-sm mb-3">{error}</p>}
@@ -80,15 +91,16 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
           <button className="btn-gold text-sm" onClick={() => setCreating(true)}>Forge Your First Character</button>
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {characters.map((c) => (
-            <div key={c.id} className="panel p-4 flex gap-3 items-center">
+            <div key={c.id} className="panel p-3 sm:p-4 flex gap-3 items-center min-w-0 hover:border-gold/60 transition-colors">
               <div className="w-14 h-14 rounded border border-gold/40 overflow-hidden bg-black/40 shrink-0">
                 {c.portrait_url ? <img src={c.portrait_url} alt="" className="w-full h-full object-cover" /> :
-                  <div className="w-full h-full flex items-center justify-center text-2xl text-gold-dim">🛡</div>}
+                  <div className="w-full h-full flex items-center justify-center text-3xl text-gold" style={{ background: "radial-gradient(circle at 30% 20%, #5a4831, #100d0b)" }}>{classIcon(c.cls)}</div>}
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="font-display text-parchment truncate">{c.name}</h3>
+                <p className="text-[10px] text-gold-dim">{c.race || "Adventurer"} · {c.background || "Unbound"}</p>
                 <p className="text-parchment-dim text-xs">Lvl {c.level} {c.cls || '—'} · HP {c.hit_points.current}/{c.hit_points.max} · AC {c.armor_class}</p>
                 <p className="text-[10px] text-parchment-dim/60 mt-0.5">
                   {c.owner_id === userId ? 'Your character' : 'Party member'}{c.is_private && ' · private'}
@@ -99,7 +111,7 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
                 {c.owner_id === userId && (
                   <button
                     className="text-[10px] text-parchment-dim hover:text-gold"
-                    onClick={() => setActiveCharacter(campaignId, userId, c.id).then(reload)}
+                    onClick={() => setActiveCharacter(campaignId, userId, c.id).then(reload).catch((e) => setError(e instanceof Error ? e.message : 'Could not select character'))}
                   >
                     Use in play
                   </button>
@@ -109,7 +121,7 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
                     className="text-[10px] text-parchment-dim hover:text-gold"
                     onClick={async () => {
                       const { error } = await (await import('../lib/supabase')).supabase.rpc('gm_set_character_private', { p_character_id: c.id, p_is_private: !c.is_private });
-                      if (error) throw error;
+                      if (error) { setError(error.message); return; }
                       reload();
                     }}
                   >
