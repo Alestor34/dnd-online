@@ -116,6 +116,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
   const [spell, setSpell] = useState('fire bolt');
   const [terrainEdit, setTerrainEdit] = useState(false);
   const [conditionName, setConditionName] = useState('poisoned');
+  const [conditionLevel, setConditionLevel] = useState(1);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'npc' | 'monster' | 'pc'>('npc');
   const [creatureName, setCreatureName] = useState('Goblin');
@@ -295,7 +296,8 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
               {['blinded','charmed','deafened','frightened','grappled','incapacitated','invisible','paralyzed','petrified','poisoned','prone','restrained','stunned','unconscious','exhaustion'].map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
-          <button className="btn-gold text-xs px-3 py-1.5" disabled={!combatTarget} onClick={() => sendCombatCondition({ targetId: combatTarget, condition: conditionName, rounds: 1 })}>Apply 1 round</button>
+          {conditionName === 'exhaustion' && <label className="text-[10px] text-parchment-dim">Level <input className="input mt-1 w-14" type="number" min={1} max={6} value={conditionLevel} onChange={(e) => setConditionLevel(Math.max(1, Math.min(6, Number(e.target.value) || 1)))} /></label>}
+          <button className="btn-gold text-xs px-3 py-1.5" disabled={!combatTarget} onClick={() => sendCombatCondition({ targetId: combatTarget, condition: conditionName, ...(conditionName === 'exhaustion' ? { level: conditionLevel } : { rounds: 1 }) })}>Apply condition</button>
           <button className="btn-ghost text-xs px-3 py-1.5" disabled={!combatTarget} onClick={() => sendCombatCondition({ targetId: combatTarget, condition: conditionName, remove: true })}>Remove</button>
         </div>}
         <p className="text-[10px] text-parchment-dim mt-2">{terrainEdit ? 'Click cells on the board to add or remove blocking terrain.' : 'The GM can edit blocked squares and apply or remove conditions.'}</p>
