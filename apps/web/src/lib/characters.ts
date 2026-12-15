@@ -131,11 +131,12 @@ export async function setActiveCharacter(campaignId: string, _userId: string, ch
 }
 
 /** Read the current member's selected character for this campaign. */
-export async function getActiveCharacterId(campaignId: string): Promise<string | null> {
+export async function getActiveCharacterId(campaignId: string, userId: string): Promise<string | null> {
   const { data, error } = await supabase
     .from('campaign_members')
     .select('character_id')
     .eq('campaign_id', campaignId)
+    .eq('user_id', userId)
     .single();
   if (error) throw error;
   return data?.character_id ?? null;
