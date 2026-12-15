@@ -254,6 +254,9 @@ export class CampaignRoom {
       case 'combat.terrain':
         await this.handleCombatTerrain(client, msg.payload as { x?: number; y?: number; blocked?: boolean });
         break;
+      case 'combat.long-rest':
+        await this.handleCombatLongRest(client);
+        break;
       case 'fog.reveal': {
         if (!await this.hasCurrentGMRole(client)) { this.sendTo(ws, { type: 'error', payload: { message: 'GM permission required' } }); return; }
         await this.handleStateUpdate(client, 'fog', msg.payload);
@@ -695,11 +698,58 @@ export class CampaignRoom {
       if (!combat?.active || !Array.isArray(combat.combatants) || !combat.combatants.length) throw new Error('No active encounter');
       const current = combat.combatants[combat.turn ?? 0];
       if (!current) throw new Error('Invalid initiative turn');
-      if (!client.isGM) {
+      if (!await this.hasCurrentGMRole(client)) {
         const rows = await this.supabaseRows<{ character_id: string | null }>('tokens', `id=eq.${encodeURIComponent(current.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=character_id&limit=1`);
         if (!rows[0]?.character_id) throw new Error('Only the GM can end this creature turn');
         const owners = await this.supabaseRows<{ owner_id: string }>('characters', `id=eq.${encodeURIComponent(rows[0].character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id&limit=1`);
         if (owners[0]?.owner_id !== client.userId) throw new Error('You can only end your own character turn');
+      }
+      const currentToken = (await this.supabaseRows<{ id: string; character_id: string | null; kind: string; data: Record<string, unknown> }>('tokens',
+        `id=eq.${encodeURIComponent(current.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,character_id,kind,data&limit=1`))[0];
+      if (currentToken) {
+        let conditions: ConditionState[] = Array.isArray(currentToken.data?.conditions) ? currentToken.data.conditions as ConditionState[] : [];
+        if (currentToken.character_id && currentToken.kind === 'pc') {
+          const chars = await this.supabaseRows<{ conditions: ConditionState[] }>('characters',
+            `id=eq.${encodeURIComponent(currentToken.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`);
+          conditions = chars[0]?.conditions ?? [];
+        }
+        const remaining: ConditionState[] = [];
+        for (const condition of conditions) {
+          if (condition.saveAtEnd) {
+            let stats: Record<string, number> = currentToken.data as Record<string, number>;
+            let proficient = false;
+            if (currentToken.character_id) {
+              const c = (await this.supabaseRows<{ stats: Record<string, number>; saving_throws: string[] }>('characters',
+                `id=eq.${encodeURIComponent(currentToken.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,saving_throws&limit=1`))[0];
+              if (c) { stats = c.stats; proficient = (c.saving_throws ?? []).includes(condition.saveAtEnd.ability); }
+            }
+            const modifier = abilityModifier(Number(stats[condition.saveAtEnd.ability] ?? 10));
+            const roll = rollDice(`1d20${modifier >= 0 ? '+' : ''}${modifier}${proficient ? '+2' : ''}`, client.userId, client.name);
+            if (roll.total >= condition.saveAtEnd.dc) {
+              combat.log = [...(combat.log ?? []), { id: crypto.randomUUID(), text: `${currentToken.id} succeeds on its ${condition.name} saving throw and the condition ends.`, ts: Date.now() }].slice(-100);
+              continue;
+            }
+          }
+          if (condition.remainingRounds !== undefined) {
+            if (condition.remainingRounds <= 1) continue;
+            remaining.push({ ...condition, remainingRounds: condition.remainingRounds - 1 });
+          } else remaining.push(condition);
+        }
+        if (currentToken.character_id && currentToken.kind === 'pc') {
+          const incapacitated = remaining.some((c) => ['incapacitated','paralyzed','petrified','stunned','unconscious'].includes(c.name));
+          const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(currentToken.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+            method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+            body: JSON.stringify({ conditions: remaining, ...(incapacitated ? { concentration: null } : {}) }),
+          });
+          if (!res.ok) throw new Error('Could not update turn conditions');
+        } else {
+          const data = { ...currentToken.data, conditions: remaining, ...(remaining.some((c) => ['incapacitated','paralyzed','petrified','stunned','unconscious'].includes(c.name)) ? { concentration: null } : {}) };
+          const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(currentToken.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+            method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+            body: JSON.stringify({ data }),
+          });
+          if (!res.ok) throw new Error('Could not update creature turn conditions');
+        }
       }
       const next = ((combat.turn ?? 0) + 1) % combat.combatants.length;
       const round = (next === 0) ? (combat.round ?? 1) + 1 : (combat.round ?? 1);
@@ -707,6 +757,24 @@ export class CampaignRoom {
       const log = [...(combat.log ?? []), { id: crypto.randomUUID(), text: `Round ${round}: ${combatants[next].name}'s turn.`, ts: Date.now() }].slice(-100);
       await this.writeCombatState({ ...combat, combatants, turn: next, round, log }, client.userId);
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Could not advance turn' } }); }
+  }
+
+  private async handleCombatLongRest(client: Client) {
+    try {
+      if (!await this.hasCurrentGMRole(client)) throw new Error('Only the GM can grant a long rest');
+      const members = await this.supabaseRows<{ id: string; hit_points: { current: number; max: number; temp: number }; spell_slots: Array<{ level: number; max: number; used: number }> }>('characters',
+        `campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,hit_points,spell_slots`);
+      for (const character of members) {
+        const hp = character.hit_points ?? { current: 1, max: 1, temp: 0 };
+        const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(character.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+          method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({ hit_points: { ...hp, current: hp.max }, spell_slots: (character.spell_slots ?? []).map((slot) => ({ ...slot, used: 0 })), concentration: null }),
+        });
+        if (!res.ok) throw new Error('Could not restore a character after long rest');
+      }
+      const combat = await this.readCombatState();
+      if (combat) await this.writeCombatState({ ...combat, active: false, log: [...(combat.log ?? []), { id: crypto.randomUUID(), text: 'The GM granted a long rest. Hit points and spell slots are restored; concentration ends.', ts: Date.now() }].slice(-100) }, client.userId);
+    } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Long rest failed' } }); }
   }
   private async handleTokenMove(client: Client, payload: { tokenId?: string; id?: string; x?: number; y?: number }) {
     const tokenId = String(payload?.tokenId ?? payload?.id ?? '');
