@@ -373,7 +373,7 @@ export class CampaignRoom {
 
   private async persistTargetHp(campaignId: string, target: { id: string; kind: string; character_id: string | null; data: Record<string, unknown> }, hp: { current: number; max: number; temp: number }) {
     if (target.kind === 'pc' && target.character_id) {
-      const rows = await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=hit_points&limit=1`);
+      const rows = await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(campaignId)}&select=hit_points&limit=1`);
       if (!rows[0]) throw new Error('Target character not found');
       const updated = hp;
       const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(campaignId)}`, {
@@ -384,7 +384,7 @@ export class CampaignRoom {
       return;
     }
     const nextData = { ...target.data, hp: hp.current, maxHp: hp.max, tempHp: hp.temp };
-    const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(target.id)}&campaign_id=eq.${encodeURIComponent(this.currentCampaignId)}`, {
+    const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(target.id)}&campaign_id=eq.${encodeURIComponent(campaignId)}`, {
       method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify({ data: nextData }),
     });
@@ -550,13 +550,13 @@ export class CampaignRoom {
         }
         actor.movementUsed = used + spent;
         combat.combatants[combat.turn ?? 0] = actor;
-        await this.writeCombatState(combat, client.userId);
       }
       const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(tokenId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
         method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ x, y }),
       });
       if (!res.ok) throw new Error('Could not save token position');
+      if (combat?.active) await this.writeCombatState(combat, client.userId);
       const data = { tokenId, x, y };
       this.state.storage.sql.exec('INSERT INTO game_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', 'token', JSON.stringify(data), Date.now());
       this.broadcast({ type: 'state.token', payload: { by: client.userId, data } });
