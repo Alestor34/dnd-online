@@ -739,6 +739,7 @@ export class CampaignRoom {
           conditions = chars[0]?.conditions ?? [];
         }
         const remaining: ConditionState[] = [];
+        const endedConditions: ConditionState[] = [];
         for (const condition of conditions) {
           if (condition.saveAtEnd) {
             let stats: Record<string, number> = currentToken.data as Record<string, number>;
@@ -752,13 +753,28 @@ export class CampaignRoom {
             const roll = rollDice(`1d20${modifier >= 0 ? '+' : ''}${modifier}${saveProficiency >= 0 ? '+' : ''}${saveProficiency}`, client.userId, client.name);
             if (roll.total >= condition.saveAtEnd.dc) {
               combat.log = [...(combat.log ?? []), { id: crypto.randomUUID(), text: `${currentToken.id} succeeds on its ${condition.name} saving throw and the condition ends.`, ts: Date.now() }].slice(-100);
+              endedConditions.push(condition);
               continue;
             }
           }
           if (condition.remainingRounds !== undefined) {
-            if (condition.remainingRounds <= 1) continue;
+            if (condition.remainingRounds <= 1) { endedConditions.push(condition); continue; }
             remaining.push({ ...condition, remainingRounds: condition.remainingRounds - 1 });
           } else remaining.push(condition);
+        }
+        for (const ended of endedConditions) {
+          if (!ended.sourceId) continue;
+          const sourceToken = (await this.supabaseRows<{ character_id: string | null }>('tokens',
+            `id=eq.${encodeURIComponent(ended.sourceId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=character_id&limit=1`))[0];
+          if (!sourceToken?.character_id) continue;
+          const sourceCharacter = (await this.supabaseRows<{ concentration: { targetId?: string } | null }>('characters',
+            `id=eq.${encodeURIComponent(sourceToken.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=concentration&limit=1`))[0];
+          if (sourceCharacter?.concentration?.targetId === currentToken.id) {
+            await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(sourceToken.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+              method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+              body: JSON.stringify({ concentration: null }),
+            });
+          }
         }
         if (currentToken.character_id && currentToken.kind === 'pc') {
           const incapacitated = remaining.some((c) => ['incapacitated','paralyzed','petrified','stunned','unconscious'].includes(c.name));
