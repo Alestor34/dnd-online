@@ -237,7 +237,6 @@ export class CampaignRoom {
         this.broadcast({ type: 'voice.state', payload: { userId: client.userId, muted: !!state?.muted, talking: !!state?.talking, ptt: !!state?.ptt } }, ws);
         break;
       }
-        break;
       default:
         this.sendTo(ws, { type: 'error', payload: { message: `Unknown message type: ${msg.type}` } });
     }
@@ -324,7 +323,7 @@ export class CampaignRoom {
     }
   }
 
-  private async handleCharacterCheck(client: Client, payload: { characterId?: string; skill?: string; ability?: string; mode?: 'normal' | 'advantage' | 'disadvantage' }) {
+  private async handleCharacterCheck(client: Client, payload: { characterId?: string; skill?: string; ability?: string; mode?: 'normal' | 'advantage' | 'disadvantage'; kind?: 'skill' | 'ability' | 'save' }) {
     const characterId = String(payload?.characterId ?? '');
     const skill = String(payload?.skill ?? '');
     const ability = String(payload?.ability ?? '');
