@@ -11,6 +11,7 @@
  *    Auth (JWT) AND the campaign_members table before joining.
  */
 import { rollDice, DiceRollResult } from './dice';
+import { abilityModifier, applyDamage, CANTRIPS, gridDistanceFeet, proficiencyBonus } from './combat-rules';
 
 export interface Env {
   SUPABASE_URL: string;
@@ -241,6 +242,12 @@ export class CampaignRoom {
       case 'combat.next':
         await this.handleCombatNext(client);
         break;
+      case 'combat.attack':
+        await this.handleCombatAttack(client, msg.payload as { targetId?: string; weapon?: string });
+        break;
+      case 'combat.cast':
+        await this.handleCombatCast(client, msg.payload as { targetId?: string; spell?: string });
+        break;
       case 'fog.reveal': {
         if (!await this.hasCurrentGMRole(client)) { this.sendTo(ws, { type: 'error', payload: { message: 'GM permission required' } }); return; }
         await this.handleStateUpdate(client, 'fog', msg.payload);
@@ -345,6 +352,142 @@ export class CampaignRoom {
       combatants.sort((a, b) => b.init - a.init || b.dexMod - a.dexMod || a.name.localeCompare(b.name));
       await this.writeCombatState({ edition: '2024', active: true, round: 1, turn: 0, combatants, log: [{ id: crypto.randomUUID(), text: 'Combat started. Initiative rolled.', ts: Date.now() }] }, client.userId);
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Could not start combat' } }); }
+  }
+
+  private async getActingCombatant(client: Client) {
+    const combat = await this.readCombatState();
+    if (!combat?.active || !Array.isArray(combat.combatants) || !combat.combatants.length) throw new Error('No active encounter');
+    const actor = combat.combatants[combat.turn ?? 0];
+    if (!actor) throw new Error('Invalid initiative turn');
+    const tokens = await this.supabaseRows<{ id: string; map_id: string; character_id: string | null; kind: string; name: string; x: number; y: number; data: Record<string, unknown> }>('tokens', `id=eq.${encodeURIComponent(actor.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,map_id,character_id,kind,name,x,y,data&limit=1`);
+    const token = tokens[0];
+    if (!token) throw new Error('Active combatant no longer exists');
+    if (!await this.hasCurrentGMRole(client)) {
+      if (token.kind !== 'pc' || !token.character_id) throw new Error('Only the GM can control NPCs and monsters');
+      const owners = await this.supabaseRows<{ owner_id: string }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id&limit=1`);
+      if (owners[0]?.owner_id !== client.userId) throw new Error('It is not your character turn');
+    }
+    if (actor.actionUsed) throw new Error('Your action has already been used this turn');
+    return { combat, actor, token };
+  }
+
+  private async persistTargetHp(target: { id: string; kind: string; character_id: string | null; data: Record<string, unknown> }, hp: { current: number; max: number; temp: number }) {
+    if (target.kind === 'pc' && target.character_id) {
+      const rows = await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=hit_points&limit=1`);
+      if (!rows[0]) throw new Error('Target character not found');
+      const next = applyDamage(rows[0].hit_points, Math.max(0, 0)).hitPoints;
+      const updated = { ...next, ...hp };
+      const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(this.currentCampaignId)}`, {
+        method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ hit_points: updated }),
+      });
+      if (!res.ok) throw new Error('Could not update character HP');
+      return;
+    }
+    const nextData = { ...target.data, hp: hp.current, maxHp: hp.max, tempHp: hp.temp };
+    const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(target.id)}&campaign_id=eq.${encodeURIComponent(this.currentCampaignId)}`, {
+      method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ data: nextData }),
+    });
+    if (!res.ok) throw new Error('Could not update creature HP');
+  }
+
+  private async handleCombatAttack(client: Client, payload: { targetId?: string; weapon?: string }) {
+    try {
+      const { combat, actor, token } = await this.getActingCombatant(client);
+      const targetId = String(payload?.targetId ?? '');
+      if (!/^[0-9a-f-]{36}$/i.test(targetId) || targetId === token.id) throw new Error('Choose a valid target');
+      const targets = await this.supabaseRows<{ id: string; map_id: string; character_id: string | null; kind: string; name: string; x: number; y: number; data: Record<string, unknown> }>('tokens', `id=eq.${encodeURIComponent(targetId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,map_id,character_id,kind,name,x,y,data&limit=1`);
+      const target = targets[0];
+      if (!target || target.map_id !== token.map_id) throw new Error('Target is not on this encounter map');
+      const distance = gridDistanceFeet(Number(token.x), Number(token.y), Number(target.x), Number(target.y), 5);
+      if (distance > 5) throw new Error('Target is outside melee reach (5 ft)');
+      let str = 10, dex = 10, level = 1, proficiency = 2, ac = Number(target.data?.ac ?? 10);
+      let attackerOwner: string | null = null;
+      if (token.character_id) {
+        const chars = await this.supabaseRows<{ stats: Record<string, number>; level: number; owner_id: string }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,level,owner_id&limit=1`);
+        if (!chars[0]) throw new Error('Attacking character not found');
+        str = Number(chars[0].stats.str); dex = Number(chars[0].stats.dex); level = Number(chars[0].level); attackerOwner = chars[0].owner_id;
+      } else {
+        str = Number(token.data?.str ?? 12); dex = Number(token.data?.dex ?? 10);
+      }
+      if (target.character_id) {
+        const chars = await this.supabaseRows<{ armor_class: number; hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=armor_class,hit_points&limit=1`);
+        if (chars[0]) ac = Number(chars[0].armor_class);
+      }
+      const weapon = String(payload?.weapon ?? 'longsword').toLowerCase();
+      const weapons: Record<string, { damage: string; finesse: boolean }> = {
+        longsword: { damage: '1d8', finesse: false }, battleaxe: { damage: '1d8', finesse: false },
+        dagger: { damage: '1d4', finesse: true }, shortsword: { damage: '1d6', finesse: true },
+      };
+      const chosen = weapons[weapon];
+      if (!chosen) throw new Error('Choose a supported weapon');
+      const ability = chosen.finesse ? Math.max(abilityModifier(str), abilityModifier(dex)) : abilityModifier(str);
+      const bonus = ability + (token.character_id ? proficiencyBonus(level) : Number(token.data?.proficiency ?? 2));
+      const attack = rollDice(`1d20${bonus >= 0 ? '+' : ''}${bonus}`, client.userId, client.name);
+      const natural = attack.rolls[0]?.value ?? 0;
+      const critical = natural === 20;
+      const hit = critical || (natural !== 1 && attack.total >= ac);
+      let damage = 0;
+      let hp = { current: Number(target.data?.hp ?? 1), max: Number(target.data?.maxHp ?? target.data?.hp ?? 1), temp: Number(target.data?.tempHp ?? 0) };
+      if (target.character_id) {
+        const chars = await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=hit_points&limit=1`);
+        if (chars[0]) hp = chars[0].hit_points;
+      }
+      if (hit) {
+        const dmg = rollDice(`${critical ? '2' : '1'}${chosen.damage.slice(1)}${ability >= 0 ? '+' : ''}${ability}`, client.userId, client.name);
+        damage = Math.max(0, dmg.total);
+        const applied = applyDamage(hp, damage);
+        hp = applied.hitPoints;
+        await this.persistTargetHp(target, hp);
+      }
+      const nextCombatants = combat.combatants.map((c: Record<string, any>) => c.id === actor.id ? { ...c, actionUsed: true } : c);
+      const event = { id: crypto.randomUUID(), kind: 'attack', actorId: token.id, targetId, weapon, hit, critical, attackTotal: attack.total, natural, damage, targetHp: hp, ts: Date.now() };
+      await this.writeCombatState({ ...combat, combatants: nextCombatants, events: [...(combat.events ?? []).slice(-49), event], log: [...(combat.log ?? []), { id: event.id, text: `${token.name} ${hit ? 'hits' : 'misses'} ${target.name}${hit ? ` for ${damage} damage` : ''}.`, ts: event.ts }].slice(-100) }, client.userId);
+    } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Attack failed' } }); }
+  }
+
+  private async handleCombatCast(client: Client, payload: { targetId?: string; spell?: string }) {
+    try {
+      const { combat, actor, token } = await this.getActingCombatant(client);
+      if (!token.character_id) throw new Error('Spell casting is currently available to player characters');
+      const spellName = String(payload?.spell ?? '').trim().toLowerCase();
+      const spell = CANTRIPS[spellName];
+      if (!spell) throw new Error('Choose a supported 2024 cantrip: Fire Bolt, Ray of Frost, or Eldritch Blast');
+      const chars = await this.supabaseRows<{ owner_id: string; level: number; stats: Record<string, number>; spells: unknown[] }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id,level,stats,spells&limit=1`);
+      const character = chars[0];
+      if (!character || (!await this.hasCurrentGMRole(client) && character.owner_id !== client.userId)) throw new Error('You cannot cast for this character');
+      const known = (character.spells ?? []).some((entry) => (typeof entry === 'string' ? entry : String((entry as { name?: string })?.name ?? '')).trim().toLowerCase() === spellName);
+      if (!known) throw new Error('This cantrip is not in your character spell list');
+      const targetId = String(payload?.targetId ?? '');
+      const targets = await this.supabaseRows<{ id: string; map_id: string; name: string; x: number; y: number; kind: string; character_id: string | null; data: Record<string, unknown> }>('tokens', `id=eq.${encodeURIComponent(targetId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,map_id,name,x,y,kind,character_id,data&limit=1`);
+      const target = targets[0];
+      if (!target || target.map_id !== token.map_id || target.id === token.id) throw new Error('Choose a valid target on this map');
+      const distance = gridDistanceFeet(Number(token.x), Number(token.y), Number(target.x), Number(target.y), 5);
+      if (distance > spell.rangeFeet) throw new Error('Target is outside spell range');
+      const abilityMod = abilityModifier(Number(character.stats[spell.attackAbility]));
+      const bonus = abilityMod + proficiencyBonus(character.level);
+      const ac = target.character_id
+        ? (await this.supabaseRows<{ armor_class: number }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=armor_class&limit=1`))[0]?.armor_class ?? Number(target.data?.ac ?? 10)
+        : Number(target.data?.ac ?? 10);
+      const attack = rollDice(`1d20${bonus >= 0 ? '+' : ''}${bonus}`, client.userId, client.name);
+      const natural = attack.rolls[0]?.value ?? 0;
+      const hit = natural === 20 || (natural !== 1 && attack.total >= ac);
+      let damage = 0;
+      if (hit) {
+        const scaling = character.level >= 17 ? 4 : character.level >= 11 ? 3 : character.level >= 5 ? 2 : 1;
+        const damageRoll = rollDice(`${scaling}${spell.damage.slice(1)}`, client.userId, client.name);
+        damage = damageRoll.total;
+        let hp = target.character_id
+          ? (await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=hit_points&limit=1`))[0]?.hit_points
+          : { current: Number(target.data.hp ?? 1), max: Number(target.data.maxHp ?? target.data.hp ?? 1), temp: Number(target.data.tempHp ?? 0) };
+        if (!hp) throw new Error('Target hit points not found');
+        await this.persistTargetHp(target, applyDamage(hp, damage).hitPoints);
+      }
+      const nextCombatants = combat.combatants.map((c: Record<string, any>) => c.id === actor.id ? { ...c, actionUsed: true } : c);
+      const event = { id: crypto.randomUUID(), kind: 'spell', actorId: token.id, targetId, spell: spell.name, hit, natural, attackTotal: attack.total, damage, ts: Date.now() };
+      await this.writeCombatState({ ...combat, combatants: nextCombatants, events: [...(combat.events ?? []).slice(-49), event], log: [...(combat.log ?? []), { id: event.id, text: `${token.name} casts ${spell.name}: ${hit ? `hits for ${damage} damage` : 'misses'}.`, ts: event.ts }].slice(-100) }, client.userId);
+    } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Spell failed' } }); }
   }
 
   private async handleCombatNext(client: Client) {
