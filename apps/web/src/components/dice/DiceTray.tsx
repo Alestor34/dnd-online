@@ -60,7 +60,6 @@ export default function DiceTray({ dice, skin, onSettled }: { dice: TrayDie[]; s
             key={d.key}
             sides={d.sides}
             labels={d.labels}
-            target={d.target}
             origin={d.origin}
             skin={skin}
             onSettled={(value) => onSettled?.(d.key, value)}
