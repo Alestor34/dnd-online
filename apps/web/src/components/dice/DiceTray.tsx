@@ -16,7 +16,7 @@ export interface TrayDie {
   origin: [number, number, number];
 }
 
-export default function DiceTray({ dice, skin, onSettled }: { dice: TrayDie[]; skin: DieSkin; onSettled?: (key: string) => void }) {
+export default function DiceTray({ dice, skin, onSettled }: { dice: TrayDie[]; skin: DieSkin; onSettled?: (key: string, value: number) => void }) {
   return (
     <Canvas
       shadows
@@ -64,7 +64,7 @@ export default function DiceTray({ dice, skin, onSettled }: { dice: TrayDie[]; s
             target={d.target}
             origin={d.origin}
             skin={skin}
-            onSettled={() => onSettled?.(d.key)}
+            onSettled={(value) => onSettled?.(d.key, value)}
           />
         ))}
       </Physics>
