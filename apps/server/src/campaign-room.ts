@@ -503,7 +503,9 @@ export class CampaignRoom {
         }
       }
       if (targetConditions.some((c) => c.name === 'charmed' && c.sourceId === token.id)) throw new Error('You cannot attack a creature that has charmed you');
-      const mode = conditionAttackMode(conditions, targetConditions);
+      let mode = conditionAttackMode(conditions, targetConditions);
+      const targetCombatant = combat.combatants.find((c: Record<string, any>) => c.id === target.id);
+      if (targetCombatant?.dodging) mode = mode === 'advantage' ? 'normal' : 'disadvantage';
       const expression = mode === 'normal' ? `1d20${bonus >= 0 ? '+' : ''}${bonus}`
         : `2d20k${mode === 'advantage' ? 'h' : 'l'}1${bonus >= 0 ? '+' : ''}${bonus}`;
       const attack = rollDice(expression, client.userId, client.name);
@@ -581,7 +583,9 @@ export class CampaignRoom {
             `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=armor_class,concentration,conditions,damage_resistances,damage_vulnerabilities,damage_immunities&limit=1`))[0];
           if (t) { ac = t.armor_class + (t.concentration?.targetId === target.id ? Number(t.concentration.acBonus ?? 0) : 0); targetConditions = t.conditions ?? []; defenses = { resistances: t.damage_resistances ?? [], vulnerabilities: t.damage_vulnerabilities ?? [], immunities: t.damage_immunities ?? [] }; }
         }
-        const mode = conditionAttackMode(conditions, targetConditions, distance <= 5);
+        let mode = conditionAttackMode(conditions, targetConditions, distance <= 5);
+        const targetCombatant = combat.combatants.find((c: Record<string, any>) => c.id === target.id);
+        if (targetCombatant?.dodging) mode = mode === 'advantage' ? 'normal' : 'disadvantage';
         const adjustedAttack = mode === 'normal' ? attack : rollDice(`2d20k${mode === 'advantage' ? 'h' : 'l'}1${attackBonus >= 0 ? '+' : ''}${attackBonus}`, client.userId, client.name);
         natural = adjustedAttack.rolls.find((r) => r.kept !== false)?.value ?? natural;
         attackTotal = adjustedAttack.total;
@@ -669,9 +673,9 @@ export class CampaignRoom {
       const { combat, actor, token } = await this.getActingCombatant(client);
       if (actor.actionUsed) throw new Error('Your Action has already been used this turn');
       const action = String(payload?.action ?? '').toLowerCase();
-      if (action !== 'dash' && action !== 'disengage') throw new Error('Choose Dash or Disengage');
+      if (!['dash', 'disengage', 'dodge'].includes(action)) throw new Error('Choose Dash, Disengage or Dodge');
       const nextCombatants = combat.combatants.map((c: Record<string, any>) => c.id === actor.id
-        ? { ...c, actionUsed: true, ...(action === 'disengage' ? { disengaged: true } : { dash: true }) }
+        ? { ...c, actionUsed: true, ...(action === 'disengage' ? { disengaged: true } : action === 'dash' ? { dash: true } : { dodging: true }) }
         : c);
       const event = { id: crypto.randomUUID(), kind: 'action', actorId: token.id, action, ts: Date.now() };
       await this.writeCombatState({ ...combat, combatants: nextCombatants, events: [...(combat.events ?? []).slice(-49), event], log: [...(combat.log ?? []), { id: event.id, text: `${token.name} takes the ${action} action.`, ts: event.ts }].slice(-100) }, client.userId);
@@ -813,7 +817,7 @@ export class CampaignRoom {
       }
       const next = ((combat.turn ?? 0) + 1) % combat.combatants.length;
       const round = (next === 0) ? (combat.round ?? 1) + 1 : (combat.round ?? 1);
-      const combatants = combat.combatants.map((c: Record<string, any>, i: number) => i === next ? { ...c, movementUsed: 0, actionUsed: false, bonusActionUsed: false, reactionUsed: false, disengaged: false, dash: false } : c);
+      const combatants = combat.combatants.map((c: Record<string, any>, i: number) => i === next ? { ...c, movementUsed: 0, actionUsed: false, bonusActionUsed: false, reactionUsed: false, disengaged: false, dash: false, dodging: false } : c);
       const log = [...(combat.log ?? []), { id: crypto.randomUUID(), text: `Round ${round}: ${combatants[next].name}'s turn.`, ts: Date.now() }].slice(-100);
       await this.writeCombatState({ ...combat, combatants, turn: next, round, log }, client.userId);
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Could not advance turn' } }); }
@@ -931,7 +935,8 @@ export class CampaignRoom {
               `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`))[0];
             moverConditions = c?.conditions ?? [];
           }
-          const mode = conditionAttackMode(enemyConditions, moverConditions);
+          let mode = conditionAttackMode(enemyConditions, moverConditions);
+          if (actor.dodging) mode = mode === 'advantage' ? 'normal' : 'disadvantage';
           const expression = mode === 'normal' ? `1d20${attackBonus >= 0 ? '+' : ''}${attackBonus}`
             : `2d20k${mode === 'advantage' ? 'h' : 'l'}1${attackBonus >= 0 ? '+' : ''}${attackBonus}`;
           const attack = rollDice(expression, client.userId, client.name);
