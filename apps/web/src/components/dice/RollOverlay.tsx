@@ -101,7 +101,7 @@ export default function RollOverlay() {
       <section className="w-full max-w-6xl h-[min(92dvh,900px)] flex flex-col overflow-hidden rounded-xl border border-gold/30 bg-ink shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-gold/15">
           <div>
-            <div className="font-display text-gold text-lg">{pending.expression}</div>
+            <div className="font-display text-gold text-lg">{pending.label ?? pending.expression}</div>
             <div className="text-xs text-parchment-dim font-fell italic">Your dice are rolling — the top faces decide the result.</div>
           </div>
           <div className="flex items-center gap-2">
