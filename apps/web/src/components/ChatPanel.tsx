@@ -43,6 +43,7 @@ export default function ChatPanel() {
   const [modifier, setModifier] = useState(0);
   const [mode, setMode] = useState<RollMode>('normal');
   const [custom, setCustom] = useState('');
+  const [showGuide, setShowGuide] = useState(() => localStorage.getItem('dnd-chat-guide-dismissed') !== '1');
 
   function rollQuick(sides: number) {
     if (sides === 20 && mode !== 'normal') { sendAbility(mode, modifier); return; } // advantage/disadvantage only applies to d20 checks
@@ -72,6 +73,19 @@ export default function ChatPanel() {
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
+      {showGuide && (
+        <section className="mx-3 mt-3 panel-inset p-3 fade-in-up">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-gold text-xs">Your first turn</h3>
+            <button className="text-[10px] text-parchment-dim hover:text-gold" onClick={() => { setShowGuide(false); localStorage.setItem('dnd-chat-guide-dismissed', '1'); }}>Got it ✕</button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3 mt-2 text-xs">
+            <div><span className="text-ember font-semibold">1. Character</span><p className="text-parchment-dim mt-0.5">Open Characters and create or select your adventurer.</p></div>
+            <div><span className="text-ember font-semibold">2. Roll</span><p className="text-parchment-dim mt-0.5">Use the dice below. For checks, choose d20 and add your modifier.</p></div>
+            <div><span className="text-ember font-semibold">3. Play</span><p className="text-parchment-dim mt-0.5">Describe your action in chat; the Game Master guides the scene.</p></div>
+          </div>
+        </section>
+      )}
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
         {messages.length === 0 && (
           <p className="text-parchment-dim/50 font-fell italic text-center mt-10">The table is quiet… for now.</p>
