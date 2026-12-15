@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Character } from '../lib/types';
-import { listCharacters, deleteCharacter, setActiveCharacter } from '../lib/characters';
+import { listCharacters, deleteCharacter, setActiveCharacter, getActiveCharacterId } from '../lib/characters';
 import CharacterSheet from './CharacterSheet';
 import CharacterCreator from './CharacterCreator';
 
@@ -17,6 +17,7 @@ interface Props {
  */
 export default function CharactersTab({ campaignId, userId, isGM }: Props) {
   const [characters, setCharacters] = useState<Character[]>([]);
+  const [activeCharacterId, setActiveCharacterId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Character | null>(null);
@@ -24,7 +25,9 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
 
   async function reload() {
     try {
-      setCharacters(await listCharacters(campaignId));
+      const [party, activeId] = await Promise.all([listCharacters(campaignId), getActiveCharacterId(campaignId)]);
+      setCharacters(party);
+      setActiveCharacterId(activeId);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load characters');
@@ -102,6 +105,7 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
                 <h3 className="font-display text-parchment truncate">{c.name}</h3>
                 <p className="text-[10px] text-gold-dim">{c.race || "Adventurer"} · {c.background || "Unbound"}</p>
                 <p className="text-parchment-dim text-xs">Lvl {c.level} {c.cls || '—'} · HP {c.hit_points.current}/{c.hit_points.max} · AC {c.armor_class}</p>
+                {activeCharacterId === c.id && <span className="inline-block text-[9px] text-green-400 border border-green-700/40 rounded px-1.5 py-0.5 mt-1">ACTIVE CHARACTER</span>}
                 <p className="text-[10px] text-parchment-dim/60 mt-0.5">
                   {c.owner_id === userId ? 'Your character' : 'Party member'}{c.is_private && ' · private'}
                 </p>
@@ -111,9 +115,10 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
                 {c.owner_id === userId && (
                   <button
                     className="text-[10px] text-parchment-dim hover:text-gold"
+                    disabled={activeCharacterId === c.id}
                     onClick={() => setActiveCharacter(campaignId, userId, c.id).then(reload).catch((e) => setError(e instanceof Error ? e.message : 'Could not select character'))}
                   >
-                    Use in play
+                    {activeCharacterId === c.id ? '✓ In play' : 'Use in play'}
                   </button>
                 )}
                 {isGM && c.owner_id !== userId && (
