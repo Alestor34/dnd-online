@@ -1,15 +1,10 @@
 /**
  * One physics die on the tray.
  *
- * The body is a convex-hull rigid body wearing the die mesh; every face gets
- * a label decal from the cached canvas texture. Once the body stops moving
- * (or after a 7s failsafe, e.g. wedged against a wall) it tips over to rest
- * flat with the server's authoritative value facing the sky - the physically
- * valid pose a real die lands in. The correction is the smallest possible
- * one (minimal twist + yaw chosen so the label reads toward the camera),
- * played as a short hop-and-flick so it never looks like mid-air spinning.
- */
-import { useMemo, useRef } from 'react';
+ * The die is a convex-hull rigid body with a label on each face. After the
+ * body naturally settles, the face normal most closely aligned with world-up
+ * is reported as the result. No server target or post-roll alignment exists.
+ */import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { ConvexHullCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier';
 import * as THREE from 'three';
