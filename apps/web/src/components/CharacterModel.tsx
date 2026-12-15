@@ -338,7 +338,7 @@ function Gear({ spec }: { spec: FigureSpec }) {
   );
 }
 
-function Hero({ spec }: { spec: FigureSpec }) {
+export function Hero({ spec }: { spec: FigureSpec }) {
   const root = useRef<Group>(null);
   const w = spec.stocky ? 1.22 : 1;   // body width multiplier
   useFrame(({ clock }) => {
