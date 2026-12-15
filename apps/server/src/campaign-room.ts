@@ -227,7 +227,7 @@ export class CampaignRoom {
         await this.handleRoll(client, msg.payload as { expression?: string; ability?: string; abilityMod?: number });
         break;
       case 'dice.result':
-        await this.handlePhysicalRoll(client, msg.payload as { expression?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }>; modifier?: number });
+        await this.handlePhysicalRoll(client, msg.payload as { expression?: string; label?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }>; modifier?: number });
         break;
       case 'token.move':
         await this.handleTokenMove(client, msg.payload as { tokenId?: string; id?: string; x?: number; y?: number });
@@ -438,7 +438,7 @@ export class CampaignRoom {
     }
   }
 
-  private async handlePhysicalRoll(client: Client, payload: { expression?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }>; modifier?: number }) {
+  private async handlePhysicalRoll(client: Client, payload: { expression?: string; label?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }>; modifier?: number }) {
     try {
       const expression = String(payload?.expression ?? '');
       const template = rollDice(expression, client.userId, client.name);
@@ -453,7 +453,7 @@ export class CampaignRoom {
       });
       const modifier = template.modifier;
       const total = rolls.reduce((sum, die) => sum + (die.kept === false ? 0 : die.value), 0) + modifier;
-      const result: DiceRollResult = { expression, rolls, modifier, total, rollerId: client.userId, rollerName: client.name, timestamp: Date.now() };
+      const result: DiceRollResult = { expression: String(payload.label || expression).slice(0, 120), rolls, modifier, total, rollerId: client.userId, rollerName: client.name, timestamp: Date.now() };
       const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...result }, ts: result.timestamp };
       this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
       this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result } });
