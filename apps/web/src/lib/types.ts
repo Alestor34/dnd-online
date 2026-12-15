@@ -32,6 +32,12 @@ export interface Character {
   history: unknown[];
   is_private: boolean;
   saving_throws?: string[];
+  spell_slots?: Array<{ level: number; max: number; used: number }>;
+  conditions?: Array<{ name: string; remainingRounds?: number }>;
+  concentration?: { spell?: string; targetId?: string; acBonus?: number } | null;
+  damage_resistances?: string[];
+  damage_vulnerabilities?: string[];
+  damage_immunities?: string[];
 }
 
 export interface Campaign {
