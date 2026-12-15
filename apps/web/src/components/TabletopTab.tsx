@@ -14,7 +14,7 @@ interface GameMap { id: string; name: string; image_path: string; cells_wide: nu
 interface GameToken { id: string; map_id: string; character_id: string | null; name: string; kind: 'pc' | 'npc' | 'monster'; x: number; y: number; color: string; data: Record<string, unknown> }
 interface Combatant { id: string; name: string; init: number | null; movementUsed?: number; actionUsed?: boolean; bonusActionUsed?: boolean; reactionUsed?: boolean }
 interface CombatEvent { id: string; kind: string; actorId: string; targetId: string; ts: number; hit?: boolean; spell?: string }
-interface CombatState { active?: boolean; combatants?: Combatant[]; round?: number; turn?: number; log?: Array<{ id: string; text: string }>; events?: CombatEvent[]; terrain?: { blocked?: string[] } }
+interface CombatState { mapId?: string; active?: boolean; combatants?: Combatant[]; round?: number; turn?: number; log?: Array<{ id: string; text: string }>; events?: CombatEvent[]; terrain?: { blocked?: string[] } }
 const CREATURES = [
   { name: 'Goblin', race: 'Goblin', hp: 7, ac: 15, speed: 30, color: '#8b9b45' },
   { name: 'Orc', race: 'Orc', hp: 15, ac: 13, speed: 30, color: '#78934e' },
@@ -262,7 +262,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
               <hemisphereLight args={['#dce7ff', '#55503a', 0.85]} />
               <directionalLight position={[-8, 18, 9]} intensity={2.1} castShadow shadow-mapSize-width={1024} shadow-mapSize-height={1024} />
               <Terrain width={map.cells_wide} depth={map.cells_high} />
-              {(combat?.terrain?.blocked ?? []).map((cell) => { const [bx, by] = cell.split(',').map(Number); return <TerrainBlock key={cell} x={bx} y={by} width={map.cells_wide} height={map.cells_high} onClick={handleBoardClick} />; })}
+              {(combat?.mapId === map.id ? combat.terrain?.blocked ?? [] : []).map((cell) => { const [bx, by] = cell.split(',').map(Number); return <TerrainBlock key={cell} x={bx} y={by} width={map.cells_wide} height={map.cells_high} onClick={handleBoardClick} />; })}
               <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]} onClick={handleBoardClick}>
                 <planeGeometry args={[map.cells_wide, map.cells_high]} />
                 <meshBasicMaterial transparent opacity={0} depthWrite={false} />
@@ -314,12 +314,12 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
             </select>
           </label>
           <button className="btn-gold text-xs px-3 py-1.5" disabled={!combatTarget || !!combat.combatants[combat.turn ?? 0]?.actionUsed} onClick={() => sendCombatAction('attack', { targetId: combatTarget, weapon })}>Attack</button>
-          <label className="text-[10px] text-parchment-dim">Cantrip
+          <label className="text-[10px] text-parchment-dim">Spell
             <select className="input block mt-1" value={spell} onChange={(e) => setSpell(e.target.value)}>
               <option value="fire bolt">Fire Bolt · Cantrip</option><option value="ray of frost">Ray of Frost · Cantrip</option><option value="eldritch blast">Eldritch Blast · Cantrip</option><option value="magic missile">Magic Missile · 1st</option><option value="guiding bolt">Guiding Bolt · 1st</option><option value="cure wounds">Cure Wounds · 1st</option><option value="hold person">Hold Person · 2nd</option><option value="shield of faith">Shield of Faith · 1st</option>
             </select>
           </label>
-          <button className="btn-ghost text-xs px-3 py-1.5" disabled={!combatTarget || !!combat.combatants[combat.turn ?? 0]?.actionUsed} onClick={() => sendCombatAction('cast', { targetId: combatTarget, spell })}>Cast cantrip</button>
+          <button className="btn-ghost text-xs px-3 py-1.5" disabled={((spell === 'shield of faith' ? !!combat.combatants[combat.turn ?? 0]?.bonusActionUsed : !!combat.combatants[combat.turn ?? 0]?.actionUsed) || (!combatTarget && !['shield of faith'].includes(spell)))} onClick={() => sendCombatAction('cast', { targetId: combatTarget || undefined, spell })}>Cast spell</button>
         </div>
         {!!combat.log?.length && <ul className="mt-3 border-t border-gold/15 pt-2 space-y-1 text-[11px] text-parchment-dim">{combat.log.slice(-4).reverse().map((entry) => <li key={entry.id}>{entry.text}</li>)}</ul>}
       </section>}
