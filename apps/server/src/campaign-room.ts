@@ -591,12 +591,26 @@ export class CampaignRoom {
             if (!res.ok) throw new Error('Could not apply creature condition');
           }
         }
+      } else if (spell?.kind === 'auto' && spell.damage) {
+        const dmg = rollDice(spell.damage, client.userId, client.name);
+        damage = dmg.total;
+        let defenses = { resistances: (target.data.resistances ?? []) as DamageType[], vulnerabilities: (target.data.vulnerabilities ?? []) as DamageType[], immunities: (target.data.immunities ?? []) as DamageType[] };
+        if (target.character_id) {
+          const t = (await this.supabaseRows<{ damage_resistances: DamageType[]; damage_vulnerabilities: DamageType[]; damage_immunities: DamageType[] }>('characters',
+            `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=damage_resistances,damage_vulnerabilities,damage_immunities&limit=1`))[0];
+          if (t) defenses = { resistances: t.damage_resistances ?? [], vulnerabilities: t.damage_vulnerabilities ?? [], immunities: t.damage_immunities ?? [] };
+        }
+        const resolved = resolveDamage(targetHp, damage, spell.damageType ?? 'force', defenses);
+        finalDamage = resolved.finalDamage; targetHp = resolved.hitPoints;
+        await this.persistTargetHp(client.campaignId, target, targetHp);
+        await this.checkConcentrationAfterDamage(client, target, finalDamage);
       } else if (spell?.kind === 'heal') {
         const healRoll = rollDice(`1d8${abilityMod >= 0 ? '+' : ''}${abilityMod}`, client.userId, client.name);
         healed = Math.max(0, healRoll.total);
         targetHp = applyHealing(targetHp, healed);
         await this.persistTargetHp(client.campaignId, target, targetHp);
       } else if (spell?.acBonus) {
+        if (target.id !== token.id) throw new Error('Shield of Faith is currently self-targeted so its concentration and AC bonus stay synchronized');
         const concentration = { spell: spell.name, acBonus: spell.acBonus, targetId: target.id, startedAt: Date.now() };
         const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
           method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
