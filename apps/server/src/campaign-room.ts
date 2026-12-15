@@ -11,7 +11,7 @@
  *    Auth (JWT) AND the campaign_members table before joining.
  */
 import { rollDice, DiceRollResult } from './dice';
-import { abilityModifier, applyDamage, CANTRIPS, gridDistanceFeet, proficiencyBonus } from './combat-rules';
+import { abilityModifier, applyDamage, applyHealing, addCondition, canTakeActions, COMBAT_SPELLS, conditionAttackMode, concentrationSaveDc, consumeSpellSlot, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, tickConditions, type ConditionState, type DamageType } from './combat-rules';
 
 export interface Env {
   SUPABASE_URL: string;
@@ -247,6 +247,12 @@ export class CampaignRoom {
         break;
       case 'combat.cast':
         await this.handleCombatCast(client, msg.payload as { targetId?: string; spell?: string });
+        break;
+      case 'combat.condition':
+        await this.handleCombatCondition(client, msg.payload as { targetId?: string; condition?: string; remove?: boolean; rounds?: number });
+        break;
+      case 'combat.terrain':
+        await this.handleCombatTerrain(client, msg.payload as { x?: number; y?: number; blocked?: boolean });
         break;
       case 'fog.reveal': {
         if (!await this.hasCurrentGMRole(client)) { this.sendTo(ws, { type: 'error', payload: { message: 'GM permission required' } }); return; }
