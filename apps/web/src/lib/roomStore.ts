@@ -38,6 +38,7 @@ interface RoomState {
   liveRoll: { id: string; result: DiceRollResult } | null;
   pendingPhysicalRoll: { expression: string } | null;
   submitPhysicalRoll: (rolls: DiceRollResult['rolls']) => void;
+  cancelPhysicalRoll: () => void;
   dismissLiveRoll: () => void;
   connect: (campaignId: string) => Promise<void>;
   disconnect: () => void;
@@ -87,6 +88,7 @@ export const useRoom = create<RoomState>((set, get) => ({
   voiceListener: null,
   liveRoll: null,
   pendingPhysicalRoll: null,
+  cancelPhysicalRoll() { set({ pendingPhysicalRoll: null }); },
   submitPhysicalRoll(rolls) {
     const pending = get().pendingPhysicalRoll;
     if (!pending) return;
