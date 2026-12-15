@@ -77,6 +77,9 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
   const [tokens, setTokens] = useState<GameToken[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [combatTarget, setCombatTarget] = useState('');
+  const [weapon, setWeapon] = useState('longsword');
+  const [spell, setSpell] = useState('fire bolt');
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'npc' | 'monster' | 'pc'>('npc');
   const [creatureName, setCreatureName] = useState('Goblin');
@@ -85,8 +88,9 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
   const [error, setError] = useState('');
   const sendTokenMove = useRoom((s) => s.sendTokenMove);
   const sendCombatCommand = useRoom((s) => s.sendCombatCommand);
+  const sendCombatAction = useRoom((s) => s.sendCombatAction);
   const tokenEvent = useRoom((s) => s.gameState.token as { tokenId?: string; x?: number; y?: number } | undefined);
-  const combat = useRoom((s) => s.gameState.combat as { active?: boolean; combatants?: Combatant[]; round?: number; turn?: number } | undefined);
+  const combat = useRoom((s) => s.gameState.combat as { active?: boolean; combatants?: Combatant[]; round?: number; turn?: number; log?: Array<{ id: string; text: string }> } | undefined);
 
   const refresh = useCallback(async () => {
     const [mapRes, tokenRes, charList] = await Promise.all([
@@ -235,6 +239,31 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
         </div>
       )}
       <section className="panel-inset p-3"><div className="flex items-center justify-between gap-2 mb-2"><h3 className="font-display text-gold text-sm">Combat order · D&D 5e (2024)</h3><div className="flex items-center gap-2"><span className="text-[10px] text-parchment-dim">{combat?.active ? `Round ${combat.round ?? 1}` : 'Not started'}</span>{isGM && <button className="btn-gold text-xs px-2 py-1" onClick={() => sendCombatCommand('start')} disabled={!mapTokens.length}>Start combat · Roll initiative</button>}{combat?.active && <button className="btn-ghost text-xs px-2 py-1" onClick={() => sendCombatCommand('next')}>End turn →</button>}</div></div>{combat?.combatants?.length ? <ol className="grid gap-1 sm:grid-cols-2">{combat.combatants.map((entry, index) => <li key={entry.id} className={`flex items-center gap-2 rounded px-2 py-1 text-xs ${index === (combat.turn ?? 0) ? 'bg-gold/15 text-gold' : 'text-parchment-dim'}`}><span className="w-5 text-center">{index + 1}.</span><span className="flex-1">{entry.name}</span><span>{entry.init ?? '—'}</span>{index === (combat.turn ?? 0) && <span className="text-[9px] uppercase">Current</span>}</li>)}</ol> : <p className="text-xs text-parchment-dim">Add miniatures, then the GM can start the encounter. Initiative is rolled automatically.</p>}</section>
+      {combat?.active && combat.combatants?.[combat.turn ?? 0] && <section className="panel-inset p-3">
+        <h3 className="font-display text-gold text-sm mb-2">Your combat actions</h3>
+        <p className="text-xs text-parchment-dim mb-2">Active turn: <strong className="text-gold">{combat.combatants[combat.turn ?? 0].name}</strong>. Movement is limited by Speed. Each creature gets one Action.</p>
+        <div className="flex flex-wrap gap-2 items-end">
+          <label className="text-[10px] text-parchment-dim">Target
+            <select className="input block mt-1" value={combatTarget} onChange={(e) => setCombatTarget(e.target.value)}>
+              <option value="">Choose target…</option>
+              {mapTokens.filter((t) => t.id !== combat.combatants?.[combat.turn ?? 0]?.id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+          <label className="text-[10px] text-parchment-dim">Weapon
+            <select className="input block mt-1" value={weapon} onChange={(e) => setWeapon(e.target.value)}>
+              <option value="longsword">Longsword (1d8)</option><option value="battleaxe">Battleaxe (1d8)</option><option value="dagger">Dagger (1d4, finesse)</option><option value="shortsword">Shortsword (1d6, finesse)</option>
+            </select>
+          </label>
+          <button className="btn-gold text-xs px-3 py-1.5" disabled={!combatTarget || !!combat.combatants[combat.turn ?? 0]?.actionUsed} onClick={() => sendCombatAction('attack', { targetId: combatTarget, weapon })}>Attack</button>
+          <label className="text-[10px] text-parchment-dim">Cantrip
+            <select className="input block mt-1" value={spell} onChange={(e) => setSpell(e.target.value)}>
+              <option value="fire bolt">Fire Bolt</option><option value="ray of frost">Ray of Frost</option><option value="eldritch blast">Eldritch Blast</option>
+            </select>
+          </label>
+          <button className="btn-ghost text-xs px-3 py-1.5" disabled={!combatTarget || !!combat.combatants[combat.turn ?? 0]?.actionUsed} onClick={() => sendCombatAction('cast', { targetId: combatTarget, spell })}>Cast cantrip</button>
+        </div>
+        {!!combat.log?.length && <ul className="mt-3 border-t border-gold/15 pt-2 space-y-1 text-[11px] text-parchment-dim">{combat.log.slice(-4).reverse().map((entry) => <li key={entry.id}>{entry.text}</li>)}</ul>}
+      </section>}
       <div className="panel-inset p-3">
         <h3 className="font-display text-gold text-sm mb-2">Creatures & party</h3>
         <div className="flex flex-wrap gap-2">{mapTokens.map((t) => <button key={t.id} onClick={() => setSelected(t.id)} className={`text-xs px-2 py-1 rounded border ${selected === t.id ? 'border-gold text-gold' : 'border-gold/20 text-parchment-dim'}`}>{t.name} · {t.kind}</button>)}{mapTokens.length === 0 && <span className="text-xs text-parchment-dim">No miniatures on this encounter yet.</span>}</div>
