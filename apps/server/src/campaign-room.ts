@@ -498,6 +498,63 @@ export class CampaignRoom {
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Spell failed' } }); }
   }
 
+  private async handleCombatCondition(client: Client, payload: { targetId?: string; condition?: string; remove?: boolean; rounds?: number }) {
+    try {
+      if (!await this.hasCurrentGMRole(client)) throw new Error('Only the GM can change conditions');
+      const targetId = String(payload?.targetId ?? '');
+      const condition = String(payload?.condition ?? '').toLowerCase() as ConditionState['name'];
+      if (!/^[0-9a-f-]{36}$/i.test(targetId)) throw new Error('Choose a valid target');
+      const rows = await this.supabaseRows<{ id: string; character_id: string | null; kind: string; data: Record<string, unknown>; name: string }>('tokens',
+        `id=eq.${encodeURIComponent(targetId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,character_id,kind,data,name&limit=1`);
+      const token = rows[0];
+      if (!token) throw new Error('Target token not found');
+      let conditions: ConditionState[] = [];
+      if (token.character_id && token.kind === 'pc') {
+        const chars = await this.supabaseRows<{ conditions: ConditionState[] }>('characters',
+          `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`);
+        conditions = chars[0]?.conditions ?? [];
+      } else conditions = Array.isArray(token.data?.conditions) ? token.data.conditions as ConditionState[] : [];
+      if (payload?.remove) conditions = conditions.filter((c) => c.name !== condition);
+      else conditions = addCondition(conditions, { name: condition, sourceId: client.userId, ...(payload?.rounds ? { remainingRounds: Number(payload.rounds) } : {}) });
+      if (token.character_id && token.kind === 'pc') {
+        const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+          method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({ conditions }),
+        });
+        if (!res.ok) throw new Error('Could not save character conditions');
+      } else {
+        const data = { ...token.data, conditions };
+        const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(token.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+          method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({ data }),
+        });
+        if (!res.ok) throw new Error('Could not save creature conditions');
+      }
+      const combat = await this.readCombatState();
+      if (combat) await this.writeCombatState({ ...combat, log: [...(combat.log ?? []), { id: crypto.randomUUID(), text: `${token.name}: ${payload?.remove ? 'removed' : 'applied'} ${condition}.`, ts: Date.now() }].slice(-100) }, client.userId);
+    } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Condition update failed' } }); }
+  }
+
+  private async handleCombatTerrain(client: Client, payload: { x?: number; y?: number; blocked?: boolean }) {
+    try {
+      if (!await this.hasCurrentGMRole(client)) throw new Error('Only the GM can edit encounter terrain');
+      const x = Number(payload?.x), y = Number(payload?.y);
+      if (!Number.isInteger(x) || !Number.isInteger(y)) throw new Error('Invalid terrain cell');
+      const maps = await this.supabaseRows<{ id: string; cells_wide: number; cells_high: number }>('maps',
+        `campaign_id=eq.${encodeURIComponent(client.campaignId)}&is_active=eq.true&select=id,cells_wide,cells_high&limit=1`);
+      const map = maps[0];
+      if (!map || x < 0 || y < 0 || x >= map.cells_wide || y >= map.cells_high) throw new Error('Terrain cell is outside the active map');
+      const combat = await this.readCombatState();
+      if (!combat?.active) throw new Error('Start combat before editing tactical terrain');
+      const blocked = new Set<string>((combat.terrain?.blocked ?? []) as string[]);
+      const key = `${x},${y}`;
+      if (payload?.blocked === false || (payload?.blocked === undefined && blocked.has(key))) blocked.delete(key);
+      else blocked.add(key);
+      if (blocked.size > 300) throw new Error('Terrain obstacle limit reached');
+      await this.writeCombatState({ ...combat, terrain: { blocked: [...blocked] } }, client.userId);
+    } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Terrain update failed' } }); }
+  }
+
   private async handleCombatNext(client: Client) {
     try {
       const combat = await this.readCombatState();
