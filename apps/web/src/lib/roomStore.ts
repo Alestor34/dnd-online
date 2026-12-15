@@ -48,6 +48,7 @@ interface RoomState {
   sendCharacterCheck: (characterId: string, skill?: string, ability?: string, mode?: 'normal' | 'advantage' | 'disadvantage', kind?: 'skill' | 'ability' | 'save') => void;
   sendCombat: (data: unknown) => void;
   sendCombatCommand: (command: 'start' | 'next') => void;
+  sendCombatAction: (action: 'attack' | 'cast', payload: { targetId: string; weapon?: string; spell?: string }) => void;
   sendTokenMove: (tokenId: string, x: number, y: number) => void;
   sendVoiceSignal: (to: string | null, data: unknown) => void;
   setVoiceListener: (fn: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null) => void;
@@ -226,7 +227,7 @@ export const useRoom = create<RoomState>((set, get) => ({
     get().socket?.send({ type: 'token.move', payload: { tokenId, x, y } });
   },
 
-  sendCombatCommand(command) {
+  sendCombatAction(action, payload) {\n    get().socket?.send({ type: action === 'attack' ? 'combat.attack' : 'combat.cast', payload });\n  },\n\n  sendCombatCommand(command) {
     get().socket?.send({ type: command === 'start' ? 'combat.start' : 'combat.next' });
   },
 
