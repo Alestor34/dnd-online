@@ -554,6 +554,10 @@ export class CampaignRoom {
       const range = cantrip?.rangeFeet ?? spell!.rangeFeet;
       const distance = gridDistanceFeet(Number(token.x), Number(token.y), Number(target.x), Number(target.y), 5);
       if (distance > range) throw new Error('Target is outside spell range');
+      if (spell?.name === 'Hold Person') {
+        const creatureType = String(target.data?.creatureType ?? (target.kind === 'pc' || target.kind === 'npc' ? 'humanoid' : '')).toLowerCase();
+        if (creatureType !== 'humanoid') throw new Error('Hold Person can only target a humanoid creature');
+      }
       const className = String(character.cls ?? '').toLowerCase();
       const spellAbility: 'int' | 'wis' | 'cha' = ['wizard', 'artificer'].includes(className) ? 'int'
         : ['cleric', 'druid', 'ranger'].includes(className) ? 'wis'
