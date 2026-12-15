@@ -373,8 +373,14 @@ export class CampaignRoom {
       const owners = await this.supabaseRows<{ owner_id: string }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id&limit=1`);
       if (owners[0]?.owner_id !== client.userId) throw new Error('It is not your character turn');
     }
+    let conditions: ConditionState[] = Array.isArray(token.data?.conditions) ? token.data.conditions as ConditionState[] : [];
+    if (token.character_id && token.kind === 'pc') {
+      const rows = await this.supabaseRows<{ conditions: ConditionState[] }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`);
+      conditions = rows[0]?.conditions ?? [];
+    }
+    if (!canTakeActions(conditions)) throw new Error('This creature cannot take actions while incapacitated');
     if (actor.actionUsed) throw new Error('Your action has already been used this turn');
-    return { combat, actor, token };
+    return { combat, actor, token, conditions };
   }
 
   private async persistTargetHp(campaignId: string, target: { id: string; kind: string; character_id: string | null; data: Record<string, unknown> }, hp: { current: number; max: number; temp: number }) {
