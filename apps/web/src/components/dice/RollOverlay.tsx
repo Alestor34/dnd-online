@@ -22,7 +22,7 @@ function prepare(expression: string): { dice: TrayDie[]; logical: Array<{ sides:
   if (!match) return null;
   const count = match[1] ? Number(match[1]) : 1;
   const sides = Number(match[2]);
-  if (count < 1 || count > 50 || (sides !== 100 && !SUPPORTED_SIDES.includes(sides))) return null;
+  if (count < 1 || count > 12 || (sides !== 100 && !SUPPORTED_SIDES.includes(sides))) return null;
   const dice: TrayDie[] = [];
   const logical: Array<{ sides: number; keys: string[] }> = [];
   for (let i = 0; i < count; i++) {
@@ -114,7 +114,7 @@ export default function RollOverlay() {
           </div>
         </div>
         <div className="flex-1 min-h-0">
-          <DiceTray key={pending.expression} dice={prepared.dice} skin={skin} onSettled={settle} />
+          <DiceTray key={pending.requestId} dice={prepared.dice} skin={skin} onSettled={settle} />
         </div>
         <div className="px-3 sm:px-6 py-3 border-t border-gold/15 flex items-center justify-center gap-3 flex-wrap">
           <span className="text-xs text-parchment-dim animate-pulse font-fell italic">
