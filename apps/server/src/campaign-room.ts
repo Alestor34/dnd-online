@@ -202,6 +202,18 @@ export class CampaignRoom {
       return;
     }
 
+    if (msg.type !== 'ping') {
+      try {
+        const role = await this.currentRole(client);
+        if (!role) { ws.close(4403, 'Campaign membership revoked'); return; }
+        client.isGM = role === 'gm';
+        ws.serializeAttachment({ userId: client.userId, name: client.name, isGM: client.isGM, campaignId: client.campaignId, joinedAt: client.joinedAt, msgCount: client.msgCount, msgWindowStart: client.msgWindowStart });
+      } catch {
+        this.sendTo(ws, { type: 'error', payload: { message: 'Could not verify campaign permissions' } });
+        return;
+      }
+    }
+
     switch (msg.type) {
       case 'ping':
         // Liveness probe from the client heartbeat: answering keeps the
@@ -274,9 +286,13 @@ export class CampaignRoom {
     return [...this.clients.values()];
   }
 
-  private async hasCurrentGMRole(client: Client): Promise<boolean> {
+  private async currentRole(client: Client): Promise<string | null> {
     const rows = await this.supabaseRows<{ role: string }>('campaign_members', `campaign_id=eq.${encodeURIComponent(client.campaignId)}&user_id=eq.${encodeURIComponent(client.userId)}&select=role&limit=1`);
-    return rows[0]?.role === 'gm';
+    return rows[0]?.role ?? null;
+  }
+
+  private async hasCurrentGMRole(client: Client): Promise<boolean> {
+    return (await this.currentRole(client)) === 'gm';
   }
 
   private async supabaseRows<T>(table: string, query: string): Promise<T[]> {
