@@ -926,7 +926,7 @@ export class CampaignRoom {
               `id=eq.${encodeURIComponent(enemy.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`))[0];
             enemyConditions = c?.conditions ?? [];
           }
-          if (!canTakeActions(enemyConditions)) continue;
+          if (!canTakeActions(enemyConditions) || enemyConditions.some((c) => c.name === 'charmed' && c.sourceId === tokenId)) continue;
           if (!opportunityAttackProvoked({ x: Number(token.x), y: Number(token.y) }, { x, y }, { x: Number(enemy.x), y: Number(enemy.y) }, Number(enemy.data?.reach ?? 5), 5)) continue;
           enemyCombatant.reactionUsed = true;
           let attackBonus = abilityModifier(Number(enemy.data?.str ?? 12)) + Number(enemy.data?.proficiency ?? 2) - exhaustionPenalty(enemyConditions);
