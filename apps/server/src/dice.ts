@@ -50,7 +50,7 @@ export function rollDice(expression: string, rollerId: string, rollerName: strin
   const modifier = m[5] ? parseInt(m[5], 10) : 0;
   if (Math.abs(modifier) > MAX_MODIFIER) throw new Error('Modifier out of range');
 
-  const rolls: { die: number; sides: number; value: number }[] = [];
+  const rolls: { die: number; sides: number; value: number; kept?: boolean }[] = [];
 
   if (m[2] !== undefined) {
     const count = m[1] === '' || m[1] === undefined ? 1 : parseInt(m[1], 10);
