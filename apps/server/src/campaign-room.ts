@@ -26,6 +26,7 @@ interface Client {
   joinedAt: number;
   msgCount: number;
   msgWindowStart: number;
+  campaignId: string;
 }
 
 interface StoredMessage {
@@ -134,10 +135,10 @@ export class CampaignRoom {
 
     // --- Verify campaign membership (never trust the client) ---------------
     const campaignId = url.pathname.split('/').pop();
-    let membership: { role: string } | null = null;
+    let membership: { role: string; character_id: string | null } | null = null;
     try {
       const res = await fetch(
-        `${this.env.SUPABASE_URL}/rest/v1/campaign_members?campaign_id=eq.${encodeURIComponent(campaignId ?? '')}&user_id=eq.${user.id}&select=role&limit=1`,
+        `${this.env.SUPABASE_URL}/rest/v1/campaign_members?campaign_id=eq.${encodeURIComponent(campaignId ?? '')}&user_id=eq.${user.id}&select=role,character_id&limit=1`,
         {
           headers: {
             apikey: this.env.SUPABASE_SERVICE_ROLE_KEY,
@@ -164,9 +165,10 @@ export class CampaignRoom {
       joinedAt: Date.now(),
       msgCount: 0,
       msgWindowStart: Date.now(),
+      campaignId: campaignId ?? '',
     };
     this.clients.set(server, client);
-    server.serializeAttachment({ userId: user.id });
+    server.serializeAttachment({ userId: user.id, name: client.name, isGM: client.isGM, campaignId: client.campaignId, joinedAt: client.joinedAt, msgCount: 0, msgWindowStart: Date.now() });
 
     this.broadcast({ type: 'presence', payload: { event: 'join', userId: user.id, name: client.name } }, server);
     // Send history + current state to the new joiner (reconnection support).
@@ -177,7 +179,7 @@ export class CampaignRoom {
 
   // Hibernation API handlers ----------------------------------------------
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
-    const client = this.clients.get(ws);
+    const client = this.getClient(ws);
     if (!client) return;
 
     // Per-client rate limiting.
@@ -213,7 +215,10 @@ export class CampaignRoom {
         await this.handleRoll(client, msg.payload as { expression?: string });
         break;
       case 'token.move':
-        await this.handleStateUpdate(client, 'token', msg.payload);
+        await this.handleTokenMove(client, msg.payload as { tokenId?: string; id?: string; x?: number; y?: number });
+        break;
+      case 'game.check':
+        await this.handleCharacterCheck(client, msg.payload as { characterId?: string; skill?: string; ability?: string; mode?: 'normal' | 'advantage' | 'disadvantage' });
         break;
       case 'fog.reveal':
         if (!client.isGM) { this.sendTo(ws, { type: 'error', payload: { message: 'GM only' } }); return; }
@@ -227,8 +232,11 @@ export class CampaignRoom {
         // Relay WebRTC SDP/ICE to a specific peer (or everyone for offers).
         this.relayVoice(client, msg.payload as { to?: string; data: unknown });
         break;
-      case 'voice.state':
-        this.broadcast({ type: 'voice.state', payload: { userId: client.userId, ...(msg.payload as Record<string, unknown>) } }, ws);
+      case 'voice.state': {
+        const state = msg.payload as { muted?: boolean; talking?: boolean; ptt?: boolean };
+        this.broadcast({ type: 'voice.state', payload: { userId: client.userId, muted: !!state?.muted, talking: !!state?.talking, ptt: !!state?.ptt } }, ws);
+        break;
+      }
         break;
       default:
         this.sendTo(ws, { type: 'error', payload: { message: `Unknown message type: ${msg.type}` } });
@@ -236,7 +244,7 @@ export class CampaignRoom {
   }
 
   async webSocketClose(ws: WebSocket) {
-    const client = this.clients.get(ws);
+    const client = this.getClient(ws);
     this.clients.delete(ws);
     if (client) {
       this.broadcast({ type: 'presence', payload: { event: 'leave', userId: client.userId, name: client.name } });
@@ -245,6 +253,109 @@ export class CampaignRoom {
 
   async webSocketError(ws: WebSocket) {
     this.webSocketClose(ws);
+  }
+
+  // Rebuild client metadata after Durable Object hibernation.
+  private getClient(ws: WebSocket): Client | undefined {
+    const cached = this.clients.get(ws);
+    if (cached) return cached;
+    try {
+      const a = ws.deserializeAttachment() as Partial<Client> | null;
+      if (!a?.userId || !a.name || typeof a.isGM !== 'boolean' || !a.campaignId) return undefined;
+      const client: Client = {
+        ws, userId: a.userId, name: a.name, isGM: a.isGM, campaignId: a.campaignId,
+        joinedAt: Number(a.joinedAt) || Date.now(), msgCount: Number(a.msgCount) || 0,
+        msgWindowStart: Number(a.msgWindowStart) || Date.now(),
+      };
+      this.clients.set(ws, client);
+      return client;
+    } catch { return undefined; }
+  }
+
+  private async supabaseRows<T>(table: string, query: string): Promise<T[]> {
+    const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/${table}?${query}`, {
+      headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}` },
+    });
+    if (!res.ok) throw new Error('Could not verify campaign data');
+    return await res.json() as T[];
+  }
+
+  private async handleTokenMove(client: Client, payload: { tokenId?: string; id?: string; x?: number; y?: number }) {
+    const tokenId = String(payload?.tokenId ?? payload?.id ?? '');
+    const x = Number(payload?.x), y = Number(payload?.y);
+    if (!/^[0-9a-f-]{36}$/i.test(tokenId) || !Number.isFinite(x) || !Number.isFinite(y)) {
+      this.sendTo(client.ws, { type: 'error', payload: { message: 'Invalid token move' } }); return;
+    }
+    try {
+      const rows = await this.supabaseRows<{ id: string; character_id: string | null; kind: string; map_id: string }>(
+        'tokens', `id=eq.${encodeURIComponent(tokenId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,character_id,kind,map_id&limit=1`,
+      );
+      const token = rows[0];
+      if (!token) { this.sendTo(client.ws, { type: 'error', payload: { message: 'Token not found in this campaign' } }); return; }
+      if (!client.isGM) {
+        if (token.kind !== 'pc' || !token.character_id) { this.sendTo(client.ws, { type: 'error', payload: { message: 'Only the GM can move NPC and monster tokens' } }); return; }
+        const owners = await this.supabaseRows<{ owner_id: string }>(
+          'characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id&limit=1`,
+        );
+        if (owners[0]?.owner_id !== client.userId) { this.sendTo(client.ws, { type: 'error', payload: { message: 'You can only move your own character token' } }); return; }
+      }
+      const maps = await this.supabaseRows<{ cells_wide: number; cells_high: number }>(
+        'maps', `id=eq.${encodeURIComponent(token.map_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=cells_wide,cells_high&limit=1`,
+      );
+      const map = maps[0];
+      if (!map || x < 0 || y < 0 || x >= map.cells_wide || y >= map.cells_high) {
+        this.sendTo(client.ws, { type: 'error', payload: { message: 'Token position is outside the active map' } }); return;
+      }
+      const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(tokenId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+        method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ x, y }),
+      });
+      if (!res.ok) throw new Error('Could not save token position');
+      const data = { tokenId, x, y };
+      this.state.storage.sql.exec('INSERT INTO game_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', 'token', JSON.stringify(data), Date.now());
+      this.broadcast({ type: 'state.token', payload: { by: client.userId, data } });
+    } catch (e) {
+      this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Token move failed' } });
+    }
+  }
+
+  private async handleCharacterCheck(client: Client, payload: { characterId?: string; skill?: string; ability?: string; mode?: 'normal' | 'advantage' | 'disadvantage' }) {
+    const characterId = String(payload?.characterId ?? '');
+    const skill = String(payload?.skill ?? '');
+    const ability = String(payload?.ability ?? '');
+    const mode = payload?.mode === 'advantage' || payload?.mode === 'disadvantage' ? payload.mode : 'normal';
+    const skillStats: Record<string, string> = {
+      acrobatics: 'dex', 'animal-handling': 'wis', arcana: 'int', athletics: 'str', deception: 'cha',
+      history: 'int', insight: 'wis', intimidation: 'cha', investigation: 'int', medicine: 'wis',
+      nature: 'int', perception: 'wis', performance: 'cha', persuasion: 'cha', religion: 'wis',
+      'sleight-of-hand': 'dex', stealth: 'dex', survival: 'wis',
+    };
+    const stat = skillStats[skill] ?? ability;
+    if (!/^[0-9a-f-]{36}$/i.test(characterId) || !['str','dex','con','int','wis','cha'].includes(stat)) {
+      this.sendTo(client.ws, { type: 'error', payload: { message: 'Choose a valid character and skill' } }); return;
+    }
+    try {
+      const rows = await this.supabaseRows<{ owner_id: string; level: number; stats: Record<string, number>; skills: Array<{ key: string; proficient: boolean }>; name: string }>(
+        'characters', `id=eq.${encodeURIComponent(characterId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id,level,stats,skills,name&limit=1`,
+      );
+      const character = rows[0];
+      if (!character || (!client.isGM && character.owner_id !== client.userId)) {
+        this.sendTo(client.ws, { type: 'error', payload: { message: 'You can only roll checks for your own character' } }); return;
+      }
+      const score = Number(character.stats?.[stat]);
+      if (!Number.isFinite(score) || score < 1 || score > 30) throw new Error('Invalid character ability score');
+      const abilityMod = Math.floor((score - 10) / 2);
+      const proficiency = 2 + Math.floor((Math.max(1, Math.min(20, character.level)) - 1) / 4);
+      const proficient = !!skill && Array.isArray(character.skills) && character.skills.some((s) => s.key === skill && s.proficient);
+      const bonus = abilityMod + (proficient ? proficiency : 0);
+      const result = rollAbility(bonus, mode, client.userId, client.name);
+      result.expression = `${character.name}: ${skill || stat.toUpperCase()} ${mode === 'normal' ? 'check' : mode} ${bonus >= 0 ? '+' : ''}${bonus}`;
+      const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...result }, ts: result.timestamp };
+      this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
+      this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result } });
+    } catch (e) {
+      this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Check failed' } });
+    }
   }
 
   // Message handlers --------------------------------------------------------
@@ -321,9 +432,14 @@ export class CampaignRoom {
   }
 
   private async sendWelcome(ws: WebSocket) {
+    const viewer = this.getClient(ws);
     const recent = this.state.storage.sql.exec<MessageRow>(
       'SELECT id, type, from_id, from_name, payload, ts FROM messages ORDER BY ts DESC LIMIT ?', HISTORY_LIMIT,
-    ).toArray().reverse();
+    ).toArray().reverse().filter((m) => {
+      if (m.type !== 'chat.private') return true;
+      const p = JSON.parse(m.payload) as { to?: string | null };
+      return !!viewer && (m.from_id === viewer.userId || p.to === viewer.userId);
+    });
     const states = this.state.storage.sql.exec<{ key: string; value: string }>('SELECT key, value FROM game_state').toArray();
     const presence = [...this.clients.values()].map((c) => ({ userId: c.userId, name: c.name, isGM: c.isGM }));
     this.sendTo(ws, {
@@ -332,7 +448,7 @@ export class CampaignRoom {
         history: recent.map((m) => ({ id: m.id, type: m.type, from: m.from_id, fromName: m.from_name, payload: JSON.parse(m.payload), ts: m.ts })),
         state: Object.fromEntries(states.map((s) => [s.key, JSON.parse(s.value)])),
         presence,
-        you: { userId: [...this.clients.values()].find((c) => c.ws === ws)?.userId },
+        you: { userId: viewer?.userId },
       },
     });
   }
