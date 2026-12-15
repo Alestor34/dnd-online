@@ -146,7 +146,7 @@ export default function CampaignPage() {
             ) : null}
           </div>
           <nav className="lg:hidden grid grid-cols-4 border-t border-gold/20 bg-wood/95 shrink-0">
-            {(['chat', 'characters', ...(isGM ? (['gm'] as const) : ([] as const))] as const).map((t) => (
+            {(['chat', 'characters', 'tabletop', ...(isGM ? (['gm'] as const) : ([] as const))] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)} className={`py-3 text-xs font-display ${tab === t ? 'text-gold bg-gold/10' : 'text-parchment-dim'}`}>
                 {t === 'chat' ? '💬 Chat' : t === 'characters' ? '📜 Characters' : t === 'tabletop' ? '🗺 Table' : '🛡 DM'}
               </button>
