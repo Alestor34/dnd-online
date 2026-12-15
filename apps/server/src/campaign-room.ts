@@ -11,7 +11,7 @@
  *    Auth (JWT) AND the campaign_members table before joining.
  */
 import { rollDice, DiceRollResult } from './dice';
-import { abilityModifier, applyHealing, addCondition, canTakeActions, COMBAT_SPELLS, conditionAttackMode, concentrationSaveDc, consumeSpellSlot, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, type ConditionState, type DamageType } from './combat-rules';
+import { abilityModifier, applyHealing, addCondition, canTakeActions, COMBAT_SPELLS, conditionAttackMode, concentrationSaveDc, consumeSpellSlot, exhaustionPenalty, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, type ConditionState, type DamageType } from './combat-rules';
 
 export interface Env {
   SUPABASE_URL: string;
@@ -249,7 +249,7 @@ export class CampaignRoom {
         await this.handleCombatCast(client, msg.payload as { targetId?: string; spell?: string });
         break;
       case 'combat.condition':
-        await this.handleCombatCondition(client, msg.payload as { targetId?: string; condition?: string; remove?: boolean; rounds?: number });
+        await this.handleCombatCondition(client, msg.payload as { targetId?: string; condition?: string; remove?: boolean; rounds?: number; level?: number });
         break;
       case 'combat.terrain':
         await this.handleCombatTerrain(client, msg.payload as { x?: number; y?: number; blocked?: boolean });
@@ -413,7 +413,8 @@ export class CampaignRoom {
     if (!character?.concentration) return;
     const dc = concentrationSaveDc(damage);
     const conMod = abilityModifier(Number(character.stats.con));
-    const roll = rollDice(`1d20${conMod >= 0 ? '+' : ''}${conMod}`, client.userId, client.name);
+    const targetConditions = (await this.supabaseRows<{ conditions: ConditionState[] }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`))[0]?.conditions ?? [];
+    const roll = rollDice(`1d20${conMod >= 0 ? '+' : ''}${conMod - exhaustionPenalty(targetConditions)}`, client.userId, client.name);
     const kept = roll.rolls[0]?.value ?? 0;
     const success = roll.total >= dc;
     if (!success) {
@@ -481,7 +482,7 @@ export class CampaignRoom {
       const chosen = weapons[weapon];
       if (!chosen) throw new Error('Choose a supported weapon');
       const ability = chosen.finesse ? Math.max(abilityModifier(str), abilityModifier(dex)) : abilityModifier(str);
-      const bonus = ability + (token.character_id ? proficiencyBonus(level) : Number(token.data?.proficiency ?? 2));
+      const bonus = ability + (token.character_id ? proficiencyBonus(level) : Number(token.data?.proficiency ?? 2)) - exhaustionPenalty(conditions);
       let hp = { current: Number(target.data?.hp ?? 1), max: Number(target.data?.maxHp ?? target.data?.hp ?? 1), temp: Number(target.data?.tempHp ?? 0) };
       let targetConditions: ConditionState[] = Array.isArray(target.data?.conditions) ? target.data.conditions as ConditionState[] : [];
       let defenses = {
@@ -564,7 +565,7 @@ export class CampaignRoom {
       let hit = true, natural = 0, attackTotal = 0, damage = 0, finalDamage = 0, healed = 0, critical = false;
       let eventKind = cantrip ? 'spell' : spell!.kind;
       if (cantrip || spell?.kind === 'attack') {
-        const attackBonus = abilityMod + prof;
+        const attackBonus = abilityMod + prof - exhaustionPenalty(conditions);
         const attackExpr = `1d20${attackBonus >= 0 ? '+' : ''}${attackBonus}`;
         const attack = rollDice(attackExpr, client.userId, client.name);
         natural = attack.rolls[0]?.value ?? 0; attackTotal = attack.total;
@@ -659,7 +660,7 @@ export class CampaignRoom {
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Spell failed' } }); }
   }
 
-  private async handleCombatCondition(client: Client, payload: { targetId?: string; condition?: string; remove?: boolean; rounds?: number }) {
+  private async handleCombatCondition(client: Client, payload: { targetId?: string; condition?: string; remove?: boolean; rounds?: number; level?: number }) {
     try {
       if (!await this.hasCurrentGMRole(client)) throw new Error('Only the GM can change conditions');
       const targetId = String(payload?.targetId ?? '');
@@ -676,7 +677,7 @@ export class CampaignRoom {
         conditions = chars[0]?.conditions ?? [];
       } else conditions = Array.isArray(token.data?.conditions) ? token.data.conditions as ConditionState[] : [];
       if (payload?.remove) conditions = conditions.filter((c) => c.name !== condition);
-      else conditions = addCondition(conditions, { name: condition, sourceId: client.userId, ...(payload?.rounds ? { remainingRounds: Number(payload.rounds) } : {}) });
+      else conditions = addCondition(conditions, { name: condition, sourceId: client.userId, ...(condition === 'exhaustion' ? { level: Number(payload.level ?? 1) } : payload?.rounds ? { remainingRounds: Number(payload.rounds) } : {}) });
       const breaksConcentration = conditions.some((c) => ['incapacitated','paralyzed','petrified','stunned','unconscious'].includes(c.name));
       if (token.character_id && token.kind === 'pc') {
         const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
@@ -750,7 +751,7 @@ export class CampaignRoom {
               if (c) { stats = c.stats; proficient = (c.saving_throws ?? []).includes(condition.saveAtEnd.ability); saveProficiency = proficient ? proficiencyBonus(c.level) : 0; }
             }
             const modifier = abilityModifier(Number(stats[condition.saveAtEnd.ability] ?? 10));
-            const roll = rollDice(`1d20${modifier >= 0 ? '+' : ''}${modifier}${saveProficiency >= 0 ? '+' : ''}${saveProficiency}`, client.userId, client.name);
+            const roll = rollDice(`1d20${modifier + saveProficiency - exhaustionPenalty(conditions) >= 0 ? '+' : ''}${modifier + saveProficiency - exhaustionPenalty(conditions)}`, client.userId, client.name);
             if (roll.total >= condition.saveAtEnd.dc) {
               combat.log = [...(combat.log ?? []), { id: crypto.randomUUID(), text: `${currentToken.id} succeeds on its ${condition.name} saving throw and the condition ends.`, ts: Date.now() }].slice(-100);
               endedConditions.push(condition);
@@ -883,7 +884,7 @@ export class CampaignRoom {
           if (!canTakeActions(enemyConditions)) continue;
           if (!opportunityAttackProvoked({ x: Number(token.x), y: Number(token.y) }, { x, y }, { x: Number(enemy.x), y: Number(enemy.y) }, Number(enemy.data?.reach ?? 5), 5)) continue;
           enemyCombatant.reactionUsed = true;
-          let attackBonus = abilityModifier(Number(enemy.data?.str ?? 12)) + Number(enemy.data?.proficiency ?? 2);
+          let attackBonus = abilityModifier(Number(enemy.data?.str ?? 12)) + Number(enemy.data?.proficiency ?? 2) - exhaustionPenalty(enemyConditions);
           let targetAC = Number(token.data?.ac ?? 10);
           let targetHp = { current: Number(token.data?.hp ?? 1), max: Number(token.data?.maxHp ?? token.data?.hp ?? 1), temp: Number(token.data?.tempHp ?? 0) };
           let targetDefenses = { resistances: (token.data?.resistances ?? []) as DamageType[], vulnerabilities: (token.data?.vulnerabilities ?? []) as DamageType[], immunities: (token.data?.immunities ?? []) as DamageType[] };
@@ -895,7 +896,7 @@ export class CampaignRoom {
           if (enemy.character_id) {
             const c = (await this.supabaseRows<{ stats: Record<string, number>; level: number }>('characters',
               `id=eq.${encodeURIComponent(enemy.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,level&limit=1`))[0];
-            if (c) attackBonus = abilityModifier(Number(c.stats.str)) + proficiencyBonus(c.level);
+            if (c) attackBonus = abilityModifier(Number(c.stats.str)) + proficiencyBonus(c.level) - exhaustionPenalty(enemyConditions);
           }
           let moverConditions: ConditionState[] = Array.isArray(token.data?.conditions) ? token.data.conditions as ConditionState[] : [];
           if (token.character_id) {
