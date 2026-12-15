@@ -407,7 +407,7 @@ export class CampaignRoom {
 
   private async checkConcentrationAfterDamage(client: Client, target: { character_id: string | null }, damage: number) {
     if (!target.character_id || damage <= 0) return;
-    const rows = await this.supabaseRows<{ concentration: { spell?: string } | null; stats: Record<string, number> }>('characters',
+    const rows = await this.supabaseRows<{ concentration: { spell?: string; targetId?: string } | null; stats: Record<string, number> }>('characters',
       `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=concentration,stats&limit=1`);
     const character = rows[0];
     if (!character?.concentration) return;
@@ -422,6 +422,29 @@ export class CampaignRoom {
         body: JSON.stringify({ concentration: null }),
       });
       if (!res.ok) throw new Error('Could not clear broken concentration');
+      if (character.concentration.targetId) {
+        const sourceTokens = await this.supabaseRows<{ id: string }>('tokens', `character_id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id&limit=1`);
+        const sourceId = sourceTokens[0]?.id;
+        const affected = await this.supabaseRows<{ id: string; character_id: string | null; kind: string; data: Record<string, unknown> }>('tokens',
+          `id=eq.${encodeURIComponent(character.concentration.targetId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,character_id,kind,data&limit=1`);
+        const affectedToken = affected[0];
+        if (affectedToken && sourceId) {
+          if (affectedToken.character_id && affectedToken.kind === 'pc') {
+            const c = (await this.supabaseRows<{ conditions: ConditionState[] }>('characters', `id=eq.${encodeURIComponent(affectedToken.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`))[0];
+            const conditions = (c?.conditions ?? []).filter((condition) => condition.sourceId !== sourceId);
+            await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(affectedToken.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+              method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+              body: JSON.stringify({ conditions }),
+            });
+          } else {
+            const data = { ...affectedToken.data, conditions: ((affectedToken.data.conditions ?? []) as ConditionState[]).filter((condition) => condition.sourceId !== sourceId) };
+            await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(affectedToken.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+              method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+              body: JSON.stringify({ data }),
+            });
+          }
+        }
+      }
     }
     const combat = await this.readCombatState();
     if (combat) await this.writeCombatState({ ...combat, log: [...(combat.log ?? []), { id: crypto.randomUUID(), text: `Concentration check DC ${dc}: ${success ? 'success' : 'failed'} (${roll.total}).${success ? '' : ' Concentration ends.'}`, ts: Date.now() }].slice(-100) }, client.userId);
