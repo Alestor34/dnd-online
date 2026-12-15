@@ -234,7 +234,17 @@ export const useRoom = create<RoomState>((set, get) => ({
     get().socket?.send({ type: action === 'attack' ? 'combat.attack' : 'combat.cast', payload });
   },
 
-  sendCombatCondition(payload) {\n    get().socket?.send({ type: 'combat.condition', payload });\n  },\n\n  sendCombatTerrain(x, y) {\n    get().socket?.send({ type: 'combat.terrain', payload: { x, y } });\n  },\n\n  sendCombatLongRest() {\n    get().socket?.send({ type: 'combat.long-rest' });\n  },\n\n  sendCombatCommand(command) {
+  sendCombatCondition(payload) {
+    get().socket?.send({ type: 'combat.condition', payload });
+  },
+
+  sendCombatTerrain(x, y) {
+    get().socket?.send({ type: 'combat.terrain', payload: { x, y } });
+  },
+
+  sendCombatLongRest() {
+    get().socket?.send({ type: 'combat.long-rest' });
+  },\n\n  sendCombatCommand(command) {
     get().socket?.send({ type: command === 'start' ? 'combat.start' : 'combat.next' });
   },
 
