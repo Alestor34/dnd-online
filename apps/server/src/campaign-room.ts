@@ -447,8 +447,8 @@ export class CampaignRoom {
         str = Number(token.data?.str ?? 12); dex = Number(token.data?.dex ?? 10);
       }
       if (target.character_id) {
-        const chars = await this.supabaseRows<{ armor_class: number; hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=armor_class,hit_points&limit=1`);
-        if (chars[0]) ac = Number(chars[0].armor_class);
+        const chars = await this.supabaseRows<{ armor_class: number; concentration: { acBonus?: number; targetId?: string } | null }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=armor_class,concentration&limit=1`);
+        if (chars[0]) ac = Number(chars[0].armor_class) + (chars[0].concentration?.targetId === target.id ? Number(chars[0].concentration.acBonus ?? 0) : 0);
       }
       const weapon = String(payload?.weapon ?? 'longsword').toLowerCase();
       const weapons: Record<string, { damage: string; finesse: boolean; damageType: DamageType }> = {
@@ -483,7 +483,6 @@ export class CampaignRoom {
       const critical = natural === 20;
       const hit = critical || (natural !== 1 && attack.total >= ac);
       let damage = 0, finalDamage = 0;
-      let hp = { current: Number(target.data?.hp ?? 1), max: Number(target.data?.maxHp ?? target.data?.hp ?? 1), temp: Number(target.data?.tempHp ?? 0) };
       if (hit) {
         const dmg = rollDice(`${critical ? '2' : '1'}${chosen.damage.slice(1)}${ability >= 0 ? '+' : ''}${ability}`, client.userId, client.name);
         damage = Math.max(0, dmg.total);
