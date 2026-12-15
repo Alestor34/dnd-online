@@ -403,6 +403,28 @@ export class CampaignRoom {
     if (!res.ok) throw new Error('Could not update creature HP');
   }
 
+  private async checkConcentrationAfterDamage(client: Client, target: { character_id: string | null }, damage: number) {
+    if (!target.character_id || damage <= 0) return;
+    const rows = await this.supabaseRows<{ concentration: { spell?: string } | null; stats: Record<string, number> }>('characters',
+      `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=concentration,stats&limit=1`);
+    const character = rows[0];
+    if (!character?.concentration) return;
+    const dc = concentrationSaveDc(damage);
+    const conMod = abilityModifier(Number(character.stats.con));
+    const roll = rollDice(`1d20${conMod >= 0 ? '+' : ''}${conMod}`, client.userId, client.name);
+    const kept = roll.rolls[0]?.value ?? 0;
+    const success = roll.total >= dc;
+    if (!success) {
+      const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+        method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ concentration: null }),
+      });
+      if (!res.ok) throw new Error('Could not clear broken concentration');
+    }
+    const combat = await this.readCombatState();
+    if (combat) await this.writeCombatState({ ...combat, log: [...(combat.log ?? []), { id: crypto.randomUUID(), text: `Concentration check DC ${dc}: ${success ? 'success' : 'failed'} (${roll.total}).${success ? '' : ' Concentration ends.'}`, ts: Date.now() }].slice(-100) }, client.userId);
+  }
+
   private async handleCombatAttack(client: Client, payload: { targetId?: string; weapon?: string }) {
     try {
       const { combat, actor, token, conditions } = await this.getActingCombatant(client);
@@ -434,6 +456,7 @@ export class CampaignRoom {
       if (!chosen) throw new Error('Choose a supported weapon');
       const ability = chosen.finesse ? Math.max(abilityModifier(str), abilityModifier(dex)) : abilityModifier(str);
       const bonus = ability + (token.character_id ? proficiencyBonus(level) : Number(token.data?.proficiency ?? 2));
+      let hp = { current: Number(target.data?.hp ?? 1), max: Number(target.data?.maxHp ?? target.data?.hp ?? 1), temp: Number(target.data?.tempHp ?? 0) };
       let targetConditions: ConditionState[] = Array.isArray(target.data?.conditions) ? target.data.conditions as ConditionState[] : [];
       let defenses = {
         resistances: (target.data?.resistances ?? []) as DamageType[],
