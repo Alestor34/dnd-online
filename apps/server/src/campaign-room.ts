@@ -11,7 +11,7 @@
  *    Auth (JWT) AND the campaign_members table before joining.
  */
 import { rollDice, DiceRollResult } from './dice';
-import { abilityModifier, applyDamage, applyHealing, addCondition, canTakeActions, COMBAT_SPELLS, conditionAttackMode, concentrationSaveDc, consumeSpellSlot, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, tickConditions, type ConditionState, type DamageType } from './combat-rules';
+import { abilityModifier, applyDamage, applyHealing, addCondition, canTakeActions, COMBAT_SPELLS, conditionAttackMode, concentrationSaveDc, consumeSpellSlot, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, type ConditionState, type DamageType } from './combat-rules';
 
 export interface Env {
   SUPABASE_URL: string;
@@ -584,7 +584,7 @@ export class CampaignRoom {
           const existing = target.character_id
             ? (await this.supabaseRows<{ conditions: ConditionState[] }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`))[0]?.conditions ?? []
             : (Array.isArray(target.data.conditions) ? target.data.conditions as ConditionState[] : []);
-          const nextConditions = addCondition(existing, { name: 'paralyzed', sourceId: token.id, remainingRounds: 10 });
+          const nextConditions = addCondition(existing, { name: 'paralyzed', sourceId: token.id, remainingRounds: 10, saveAtEnd: { ability: 'wis', dc: 8 + prof + abilityMod } });
           if (target.character_id) {
             const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, { method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ conditions: nextConditions }) });
             if (!res.ok) throw new Error('Could not apply spell condition');
@@ -652,14 +652,15 @@ export class CampaignRoom {
       } else conditions = Array.isArray(token.data?.conditions) ? token.data.conditions as ConditionState[] : [];
       if (payload?.remove) conditions = conditions.filter((c) => c.name !== condition);
       else conditions = addCondition(conditions, { name: condition, sourceId: client.userId, ...(payload?.rounds ? { remainingRounds: Number(payload.rounds) } : {}) });
+      const breaksConcentration = conditions.some((c) => ['incapacitated','paralyzed','petrified','stunned','unconscious'].includes(c.name));
       if (token.character_id && token.kind === 'pc') {
         const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
           method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-          body: JSON.stringify({ conditions }),
+          body: JSON.stringify({ conditions, ...(breaksConcentration ? { concentration: null } : {}) }),
         });
         if (!res.ok) throw new Error('Could not save character conditions');
       } else {
-        const data = { ...token.data, conditions };
+        const data = { ...token.data, conditions, ...(breaksConcentration ? { concentration: null } : {}) };
         const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(token.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
           method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
           body: JSON.stringify({ data }),
@@ -716,14 +717,14 @@ export class CampaignRoom {
         for (const condition of conditions) {
           if (condition.saveAtEnd) {
             let stats: Record<string, number> = currentToken.data as Record<string, number>;
-            let proficient = false;
+            let proficient = false, saveProficiency = 0;
             if (currentToken.character_id) {
-              const c = (await this.supabaseRows<{ stats: Record<string, number>; saving_throws: string[] }>('characters',
-                `id=eq.${encodeURIComponent(currentToken.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,saving_throws&limit=1`))[0];
-              if (c) { stats = c.stats; proficient = (c.saving_throws ?? []).includes(condition.saveAtEnd.ability); }
+              const c = (await this.supabaseRows<{ stats: Record<string, number>; saving_throws: string[]; level: number }>('characters',
+                `id=eq.${encodeURIComponent(currentToken.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,saving_throws,level&limit=1`))[0];
+              if (c) { stats = c.stats; proficient = (c.saving_throws ?? []).includes(condition.saveAtEnd.ability); saveProficiency = proficient ? proficiencyBonus(c.level) : 0; }
             }
             const modifier = abilityModifier(Number(stats[condition.saveAtEnd.ability] ?? 10));
-            const roll = rollDice(`1d20${modifier >= 0 ? '+' : ''}${modifier}${proficient ? '+2' : ''}`, client.userId, client.name);
+            const roll = rollDice(`1d20${modifier >= 0 ? '+' : ''}${modifier}${saveProficiency >= 0 ? '+' : ''}${saveProficiency}`, client.userId, client.name);
             if (roll.total >= condition.saveAtEnd.dc) {
               combat.log = [...(combat.log ?? []), { id: crypto.randomUUID(), text: `${currentToken.id} succeeds on its ${condition.name} saving throw and the condition ends.`, ts: Date.now() }].slice(-100);
               continue;
