@@ -87,7 +87,7 @@ test('diagonal path cannot cut through blocked corners', () => {
 
 test('opportunity attack triggers only when leaving reach', () => {
   assert.equal(opportunityAttackProvoked({ x: 1, y: 1 }, { x: 3, y: 1 }, { x: 0, y: 1 }), true);
-  assert.equal(opportunityAttackProvoked({ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 0, y: 1 }), false);
+  assert.equal(opportunityAttackProvoked({ x: 1, y: 1 }, { x: 1, y: 2 }, { x: 0, y: 1 }), false);
 });
 
 test('advantage and disadvantage cancel each other', () => {
