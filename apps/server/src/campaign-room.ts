@@ -502,6 +502,7 @@ export class CampaignRoom {
           defenses = { resistances: chars[0].damage_resistances ?? [], vulnerabilities: chars[0].damage_vulnerabilities ?? [], immunities: chars[0].damage_immunities ?? [] };
         }
       }
+      if (targetConditions.some((c) => c.name === 'charmed' && c.sourceId === token.id)) throw new Error('You cannot attack a creature that has charmed you');
       const mode = conditionAttackMode(conditions, targetConditions);
       const expression = mode === 'normal' ? `1d20${bonus >= 0 ? '+' : ''}${bonus}`
         : `2d20k${mode === 'advantage' ? 'h' : 'l'}1${bonus >= 0 ? '+' : ''}${bonus}`;
@@ -915,9 +916,9 @@ export class CampaignRoom {
           let targetHp = { current: Number(token.data?.hp ?? 1), max: Number(token.data?.maxHp ?? token.data?.hp ?? 1), temp: Number(token.data?.tempHp ?? 0) };
           let targetDefenses = { resistances: (token.data?.resistances ?? []) as DamageType[], vulnerabilities: (token.data?.vulnerabilities ?? []) as DamageType[], immunities: (token.data?.immunities ?? []) as DamageType[] };
           if (token.character_id) {
-            const c = (await this.supabaseRows<{ stats: Record<string, number>; level: number; armor_class: number; hit_points: { current: number; max: number; temp: number }; damage_resistances: DamageType[]; damage_vulnerabilities: DamageType[]; damage_immunities: DamageType[] }>('characters',
-              `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,level,armor_class,hit_points,damage_resistances,damage_vulnerabilities,damage_immunities&limit=1`))[0];
-            if (c) { targetAC = c.armor_class; targetHp = c.hit_points; targetDefenses = { resistances: c.damage_resistances ?? [], vulnerabilities: c.damage_vulnerabilities ?? [], immunities: c.damage_immunities ?? [] }; }
+            const c = (await this.supabaseRows<{ stats: Record<string, number>; level: number; armor_class: number; concentration: { acBonus?: number; targetId?: string } | null; hit_points: { current: number; max: number; temp: number }; damage_resistances: DamageType[]; damage_vulnerabilities: DamageType[]; damage_immunities: DamageType[] }>('characters',
+              `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,level,armor_class,concentration,hit_points,damage_resistances,damage_vulnerabilities,damage_immunities&limit=1`))[0];
+            if (c) { targetAC = c.armor_class + (c.concentration?.targetId === tokenId ? Number(c.concentration.acBonus ?? 0) : 0); targetHp = c.hit_points; targetDefenses = { resistances: c.damage_resistances ?? [], vulnerabilities: c.damage_vulnerabilities ?? [], immunities: c.damage_immunities ?? [] }; }
           }
           if (enemy.character_id) {
             const c = (await this.supabaseRows<{ stats: Record<string, number>; level: number }>('characters',
@@ -936,8 +937,10 @@ export class CampaignRoom {
           const attack = rollDice(expression, client.userId, client.name);
           const natural = attack.rolls.find((r) => r.kept !== false)?.value ?? 0;
           let damage = 0;
-          const critical = natural === 20 || (moverConditions.some((c) => c.name === 'paralyzed' || c.name === 'unconscious'));
-          if (critical || (natural !== 1 && attack.total >= targetAC)) {
+          const targetDistance = gridDistanceFeet(Number(enemy.x), Number(enemy.y), x, y, 5);
+          const critical = natural === 20 || (targetDistance <= 5 && moverConditions.some((c) => c.name === 'paralyzed' || c.name === 'unconscious'));
+          const reactionHit = critical || (natural !== 1 && attack.total >= targetAC);
+          if (reactionHit) {
             const dmg = rollDice(critical ? '2d6' : '1d6', client.userId, client.name);
             damage = dmg.total;
             const resolved = resolveDamage(targetHp, damage, 'slashing', targetDefenses);
@@ -945,7 +948,7 @@ export class CampaignRoom {
             await this.persistTargetHp(client.campaignId, token, targetHp);
             await this.checkConcentrationAfterDamage(client, token, resolved.finalDamage);
           }
-          const reactionEvent = { id: crypto.randomUUID(), kind: 'opportunity-attack', actorId: enemy.id, targetId: tokenId, hit: damage > 0, damage, ts: Date.now() };
+          const reactionEvent = { id: crypto.randomUUID(), kind: 'opportunity-attack', actorId: enemy.id, targetId: tokenId, hit: reactionHit, damage, ts: Date.now() };
           combat.events = [...(combat.events ?? []).slice(-49), reactionEvent];
           combat.log = [...(combat.log ?? []), { id: reactionEvent.id, text: `${enemy.name} makes an opportunity attack against ${token.name}${damage ? ` for ${damage} damage` : ' and misses'}.`, ts: reactionEvent.ts }].slice(-100);
         }
