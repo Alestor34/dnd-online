@@ -113,7 +113,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
         {isGM && <button className="btn-gold text-xs px-3 py-1.5" onClick={createBlankMap} disabled={busy}>+ Blank map</button>}
       </div>
       {error && <p className="text-xs text-burgundy-bright">{error}</p>}
-      {maps.length > 1 && (
+      {isGM && maps.length > 1 && (
         <div className="flex flex-wrap gap-2">
           {maps.map((m) => <button key={m.id} onClick={() => activateMap(m.id)} className={`text-xs px-3 py-1.5 rounded border ${m.id === map?.id ? 'border-gold text-gold bg-gold/10' : 'border-gold/20 text-parchment-dim'}`}>{m.name}{m.is_active ? ' · Active' : ''}</button>)}
         </div>
