@@ -17,7 +17,7 @@ function RollDisplay({ roll }: { roll: DiceRollResult }) {
           <div className="font-fell italic">{roll.expression}</div>
           <div>
             {roll.rolls.map((r) => (
-              <span key={r.die} className={`mr-1 ${r.value === 0 ? 'line-through opacity-40' : r.value === 20 ? 'text-gold-bright' : r.value === 1 ? 'text-burgundy-bright' : ''}`}>
+              <span key={r.die} className={`mr-1 ${r.kept === false ? 'line-through opacity-40' : r.value === 20 ? 'text-gold-bright' : r.value === 1 ? 'text-burgundy-bright' : ''}`}>
                 d{r.sides}:{r.value}
               </span>
             ))}
@@ -45,7 +45,7 @@ export default function ChatPanel() {
   const [custom, setCustom] = useState('');
 
   function rollQuick(sides: number) {
-    if (mode !== 'normal') { sendAbility(mode, modifier); return; } // ability checks are d20-only
+    if (sides === 20 && mode !== 'normal') { sendAbility(mode, modifier); return; } // advantage/disadvantage only applies to d20 checks
     const mod = modifier > 0 ? `+${modifier}` : modifier < 0 ? `${modifier}` : '';
     sendRoll(`${count}d${sides}${mod}`);
   }
@@ -53,7 +53,6 @@ export default function ChatPanel() {
   function rollCustom() {
     const expr = custom.trim();
     if (!expr) return;
-    if (mode !== 'normal') { sendAbility(mode, modifier); setCustom(''); return; }
     sendRoll(expr); // server validates the expression; bad ones come back as an error
     setCustom('');
   }
@@ -93,7 +92,7 @@ export default function ChatPanel() {
           const mine = m.from === myUserId;
           return (
             <div key={m.id} className={`text-sm ${mine ? 'text-right' : ''}`}>
-              <div className="flex flex-col gap-0.5 ${mine ? 'items-end' : 'items-start'}">
+              <div className={`flex flex-col gap-0.5 ${mine ? 'items-end' : 'items-start'}`}>
                 <span className="text-[10px] text-parchment-dim/70">
                   {m.fromName}
                   {m.kind === 'chat.private' && <span className="text-burgundy-bright ml-1">(whisper)</span>}
