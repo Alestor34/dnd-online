@@ -498,48 +498,123 @@ export class CampaignRoom {
 
   private async handleCombatCast(client: Client, payload: { targetId?: string; spell?: string }) {
     try {
-      const { combat, actor, token } = await this.getActingCombatant(client);
+      const { combat, actor, token, conditions } = await this.getActingCombatant(client);
       if (!token.character_id) throw new Error('Spell casting is currently available to player characters');
       const spellName = String(payload?.spell ?? '').trim().toLowerCase();
-      const spell = CANTRIPS[spellName];
-      if (!spell) throw new Error('Choose a supported 2024 cantrip: Fire Bolt, Ray of Frost, or Eldritch Blast');
-      const chars = await this.supabaseRows<{ owner_id: string; level: number; stats: Record<string, number>; spells: unknown[]; cls: string }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id,level,stats,spells,cls&limit=1`);
+      const cantrip = CANTRIPS[spellName];
+      const spell = COMBAT_SPELLS[spellName];
+      if (!cantrip && !spell) throw new Error('Choose a supported spell from your character sheet');
+      const chars = await this.supabaseRows<{
+        owner_id: string; level: number; stats: Record<string, number>; spells: unknown[]; cls: string;
+        spell_slots: Array<{ level: number; max: number; used: number }>; concentration: { spell?: string; acBonus?: number; targetId?: string } | null;
+        saving_throws?: string[];
+      }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id,level,stats,spells,cls,spell_slots,concentration,saving_throws&limit=1`);
       const character = chars[0];
       if (!character || (!await this.hasCurrentGMRole(client) && character.owner_id !== client.userId)) throw new Error('You cannot cast for this character');
       const known = (character.spells ?? []).some((entry) => (typeof entry === 'string' ? entry : String((entry as { name?: string })?.name ?? '')).trim().toLowerCase() === spellName);
-      if (!known) throw new Error('This cantrip is not in your character spell list');
-      const targetId = String(payload?.targetId ?? '');
-      const targets = await this.supabaseRows<{ id: string; map_id: string; name: string; x: number; y: number; kind: string; character_id: string | null; data: Record<string, unknown> }>('tokens', `id=eq.${encodeURIComponent(targetId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,map_id,name,x,y,kind,character_id,data&limit=1`);
+      if (!known) throw new Error('This spell is not in your character spell list');
+      const targetId = String(payload?.targetId || token.id);
+      const targets = await this.supabaseRows<{ id: string; map_id: string; name: string; x: number; y: number; kind: string; character_id: string | null; data: Record<string, unknown> }>('tokens',
+        `id=eq.${encodeURIComponent(targetId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,map_id,name,x,y,kind,character_id,data&limit=1`);
       const target = targets[0];
-      if (!target || target.map_id !== token.map_id || target.id === token.id) throw new Error('Choose a valid target on this map');
+      if (!target || target.map_id !== token.map_id) throw new Error('Choose a valid target on this map');
+      const range = cantrip?.rangeFeet ?? spell!.rangeFeet;
       const distance = gridDistanceFeet(Number(token.x), Number(token.y), Number(target.x), Number(target.y), 5);
-      if (distance > spell.rangeFeet) throw new Error('Target is outside spell range');
+      if (distance > range) throw new Error('Target is outside spell range');
       const className = String(character.cls ?? '').toLowerCase();
-      const spellAbility = ['wizard', 'artificer'].includes(className) ? 'int'
+      const spellAbility: 'int' | 'wis' | 'cha' = ['wizard', 'artificer'].includes(className) ? 'int'
         : ['cleric', 'druid', 'ranger'].includes(className) ? 'wis'
-        : ['bard', 'paladin', 'sorcerer', 'warlock'].includes(className) ? 'cha' : spell.attackAbility;
+        : ['bard', 'paladin', 'sorcerer', 'warlock'].includes(className) ? 'cha' : (cantrip?.attackAbility ?? 'int');
       const abilityMod = abilityModifier(Number(character.stats[spellAbility]));
-      const bonus = abilityMod + proficiencyBonus(character.level);
-      const ac = target.character_id
-        ? (await this.supabaseRows<{ armor_class: number }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=armor_class&limit=1`))[0]?.armor_class ?? Number(target.data?.ac ?? 10)
-        : Number(target.data?.ac ?? 10);
-      const attack = rollDice(`1d20${bonus >= 0 ? '+' : ''}${bonus}`, client.userId, client.name);
-      const natural = attack.rolls[0]?.value ?? 0;
-      const hit = natural === 20 || (natural !== 1 && attack.total >= ac);
-      let damage = 0;
-      if (hit) {
-        const scaling = character.level >= 17 ? 4 : character.level >= 11 ? 3 : character.level >= 5 ? 2 : 1;
-        const damageRoll = rollDice(`${scaling}${spell.damage.slice(1)}`, client.userId, client.name);
-        damage = damageRoll.total;
-        let hp = target.character_id
-          ? (await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&select=hit_points&limit=1`))[0]?.hit_points
-          : { current: Number(target.data.hp ?? 1), max: Number(target.data.maxHp ?? target.data.hp ?? 1), temp: Number(target.data.tempHp ?? 0) };
-        if (!hp) throw new Error('Target hit points not found');
-        await this.persistTargetHp(client.campaignId, target, applyDamage(hp, damage).hitPoints);
+      const prof = proficiencyBonus(character.level);
+      const slotLevel = spell?.level ?? 0;
+      const slots = character.spell_slots ?? [];
+      const nextSlots = slotLevel ? consumeSpellSlot(slots, slotLevel) : slots;
+      let targetHp = target.character_id
+        ? (await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters',
+          `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=hit_points&limit=1`))[0]?.hit_points
+        : { current: Number(target.data.hp ?? 1), max: Number(target.data.maxHp ?? target.data.hp ?? 1), temp: Number(target.data.tempHp ?? 0) };
+      if (!targetHp) throw new Error('Target hit points not found');
+      let hit = true, natural = 0, attackTotal = 0, damage = 0, finalDamage = 0, healed = 0;
+      let eventKind = cantrip ? 'spell' : spell!.kind;
+      if (cantrip || spell?.kind === 'attack') {
+        const attackBonus = abilityMod + prof;
+        const attackExpr = `1d20${attackBonus >= 0 ? '+' : ''}${attackBonus}`;
+        const attack = rollDice(attackExpr, client.userId, client.name);
+        natural = attack.rolls[0]?.value ?? 0; attackTotal = attack.total;
+        let ac = Number(target.data.ac ?? 10);
+        let targetConditions: ConditionState[] = Array.isArray(target.data.conditions) ? target.data.conditions as ConditionState[] : [];
+        let defenses = { resistances: (target.data.resistances ?? []) as DamageType[], vulnerabilities: (target.data.vulnerabilities ?? []) as DamageType[], immunities: (target.data.immunities ?? []) as DamageType[] };
+        if (target.character_id) {
+          const t = (await this.supabaseRows<{ armor_class: number; conditions: ConditionState[]; damage_resistances: DamageType[]; damage_vulnerabilities: DamageType[]; damage_immunities: DamageType[] }>('characters',
+            `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=armor_class,conditions,damage_resistances,damage_vulnerabilities,damage_immunities&limit=1`))[0];
+          if (t) { ac = t.armor_class; targetConditions = t.conditions ?? []; defenses = { resistances: t.damage_resistances ?? [], vulnerabilities: t.damage_vulnerabilities ?? [], immunities: t.damage_immunities ?? [] }; }
+        }
+        const mode = conditionAttackMode(conditions, targetConditions);
+        const adjustedAttack = mode === 'normal' ? attack : rollDice(`2d20k${mode === 'advantage' ? 'h' : 'l'}1${attackBonus >= 0 ? '+' : ''}${attackBonus}`, client.userId, client.name);
+        natural = adjustedAttack.rolls.find((r) => r.kept !== false)?.value ?? natural;
+        attackTotal = adjustedAttack.total;
+        hit = natural === 20 || (natural !== 1 && attackTotal >= ac);
+        if (hit) {
+          const dice = cantrip?.damage ?? spell!.damage!;
+          const scaled = cantrip ? (character.level >= 17 ? 4 : character.level >= 11 ? 3 : character.level >= 5 ? 2 : 1) : 1;
+          const dmg = rollDice(`${natural === 20 ? scaled * 2 : scaled}${dice.slice(1)}${cantrip ? '' : ''}`, client.userId, client.name);
+          damage = dmg.total;
+          const damageType = cantrip?.damageType ?? spell!.damageType ?? 'force';
+          const resolved = resolveDamage(targetHp, damage, damageType, defenses);
+          finalDamage = resolved.finalDamage; targetHp = resolved.hitPoints;
+          await this.persistTargetHp(client.campaignId, target, targetHp);
+          await this.checkConcentrationAfterDamage(client, target, finalDamage);
+        }
+      } else if (spell?.kind === 'save') {
+        const saveAbility = spell.saveAbility ?? 'wis';
+        const targetStats = target.character_id
+          ? (await this.supabaseRows<{ stats: Record<string, number>; saving_throws?: string[] }>('characters',
+            `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,saving_throws&limit=1`))[0]
+          : null;
+        const targetScore = Number(targetStats?.stats?.[saveAbility] ?? target.data[saveAbility] ?? 10);
+        const saveBonus = abilityModifier(targetScore);
+        const save = rollDice(`1d20${saveBonus >= 0 ? '+' : ''}${saveBonus}`, client.userId, client.name);
+        natural = save.rolls[0]?.value ?? 0; attackTotal = save.total;
+        const dc = 8 + prof + abilityMod;
+        hit = save.total < dc;
+        if (hit) {
+          const existing = target.character_id
+            ? (await this.supabaseRows<{ conditions: ConditionState[] }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`))[0]?.conditions ?? []
+            : (Array.isArray(target.data.conditions) ? target.data.conditions as ConditionState[] : []);
+          const nextConditions = addCondition(existing, { name: 'paralyzed', sourceId: token.id, remainingRounds: 10 });
+          if (target.character_id) {
+            const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, { method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ conditions: nextConditions }) });
+            if (!res.ok) throw new Error('Could not apply spell condition');
+          } else {
+            const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(target.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, { method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ data: { ...target.data, conditions: nextConditions } }) });
+            if (!res.ok) throw new Error('Could not apply creature condition');
+          }
+        }
+      } else if (spell?.kind === 'heal') {
+        const healRoll = rollDice(`1d8${abilityMod >= 0 ? '+' : ''}${abilityMod}`, client.userId, client.name);
+        healed = Math.max(0, healRoll.total);
+        targetHp = applyHealing(targetHp, healed);
+        await this.persistTargetHp(client.campaignId, target, targetHp);
+      } else if (spell?.acBonus) {
+        const concentration = { spell: spell.name, acBonus: spell.acBonus, targetId: target.id, startedAt: Date.now() };
+        const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+          method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({ concentration, spell_slots: nextSlots }),
+        });
+        if (!res.ok) throw new Error('Could not save concentration');
       }
-      const nextCombatants = combat.combatants.map((c: Record<string, any>) => c.id === actor.id ? { ...c, actionUsed: true } : c);
-      const event = { id: crypto.randomUUID(), kind: 'spell', actorId: token.id, targetId, spell: spell.name, hit, natural, attackTotal: attack.total, damage, ts: Date.now() };
-      await this.writeCombatState({ ...combat, combatants: nextCombatants, events: [...(combat.events ?? []).slice(-49), event], log: [...(combat.log ?? []), { id: event.id, text: `${token.name} casts ${spell.name}: ${hit ? `hits for ${damage} damage` : 'misses'}.`, ts: event.ts }].slice(-100) }, client.userId);
+      if (slotLevel && !spell?.acBonus) {
+        const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
+          method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({ spell_slots: nextSlots, ...(spell?.concentration ? { concentration: { spell: spell.name, targetId: target.id, startedAt: Date.now() } } : {}) }),
+        });
+        if (!res.ok) throw new Error('Could not consume spell slot');
+      }
+      const nextCombatants = combat.combatants.map((c: Record<string, any>) => c.id === actor.id
+        ? (spell?.name === 'Shield of Faith' ? { ...c, bonusActionUsed: true } : { ...c, actionUsed: true }) : c);
+      const event = { id: crypto.randomUUID(), kind: cantrip ? 'spell' : eventKind, actorId: token.id, targetId: target.id, spell: cantrip?.name ?? spell!.name, hit, natural, attackTotal, damage, finalDamage, healed, targetHp, ts: Date.now() };
+      await this.writeCombatState({ ...combat, combatants: nextCombatants, events: [...(combat.events ?? []).slice(-49), event], log: [...(combat.log ?? []), { id: event.id, text: `${token.name} casts ${cantrip?.name ?? spell!.name}: ${spell?.kind === 'heal' ? `heals ${target.name} for ${healed} HP` : hit ? 'succeeds' : 'fails'}.`, ts: event.ts }].slice(-100) }, client.userId);
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Spell failed' } }); }
   }
 
