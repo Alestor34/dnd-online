@@ -384,7 +384,13 @@ export class CampaignRoom {
         : `2d20k${mode === 'advantage' ? 'h' : 'l'}1${bonus >= 0 ? '+' : ''}${bonus}`;
       // Keep character ownership/proficiency calculation on the server, while
       // letting the player's actual physical dice determine the d20 face.
-      rollDice(expression, client.userId, client.name);
+      const template = rollDice(expression, client.userId, client.name);
+      if (!template.rolls.length) {
+        const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...template }, ts: template.timestamp };
+        this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
+        this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result: template } });
+        return;
+      }
       this.sendTo(client.ws, { type: 'dice.request', payload: { expression } });
     } catch (e) {
       this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Check failed' } });
