@@ -147,7 +147,7 @@ export default function CharacterSheet({ character, isOwner, canRoll = isOwner, 
               () => patch({ stats: { ...draft.stats, [k]: Math.max(1, draft.stats[k] - 1) } }),
               () => patch({ stats: { ...draft.stats, [k]: Math.min(20, draft.stats[k] + 1) } }),
             )}
-            {canRoll && <button className="mt-1 text-[10px] text-gold hover:text-gold-bright" onClick={() => sendCharacterCheck(draft.id, undefined, k)}>Check</button>}
+            {canRoll && <button className="mt-1 text-[10px] text-gold hover:text-gold-bright" onClick={() => sendCharacterCheck(draft.id, undefined, k, 'normal', 'ability')}>Check</button>}
           </div>
         ))}
       </div>
@@ -214,6 +214,24 @@ export default function CharacterSheet({ character, isOwner, canRoll = isOwner, 
           <div className={`h-full transition-all ${draft.hit_points.current / draft.hit_points.max > 0.5 ? 'bg-green-700' : draft.hit_points.current / draft.hit_points.max > 0.25 ? 'bg-ember' : 'bg-burgundy-bright'}`}
             style={{ width: `${Math.max(0, Math.min(100, (draft.hit_points.current / draft.hit_points.max) * 100))}}%` }} />
         </div>
+      </div>
+
+      {/* Saving throws */}
+      <div className="mb-4">
+        <h3 className="font-display text-gold text-sm mb-2">Saving Throws</h3>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {STAT_KEYS.map((k) => {
+            const proficient = Array.isArray((draft as Character & { saving_throws?: string[] }).saving_throws)
+              && (draft as Character & { saving_throws?: string[] }).saving_throws!.includes(k);
+            return (
+              <div key={k} className="panel-inset px-2 py-1.5 flex items-center justify-between gap-2 text-xs">
+                <span className="text-parchment-dim">{statLabel(k)} {proficient ? '★' : ''}</span>
+                {canRoll && <button className="text-gold hover:text-gold-bright" onClick={() => sendCharacterCheck(draft.id, undefined, k, 'normal', 'save')}>Roll</button>}
+              </div>
+            );
+          })}
+        </div>
+        <p className="text-[10px] text-parchment-dim/60 mt-1">★ indicates proficiency configured in the character data.</p>
       </div>
 
       {/* Skills */}
