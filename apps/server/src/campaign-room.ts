@@ -272,6 +272,11 @@ export class CampaignRoom {
     } catch { return undefined; }
   }
 
+  private allClients(): Client[] {
+    for (const ws of this.state.getWebSockets()) this.getClient(ws);
+    return [...this.clients.values()];
+  }
+
   private async supabaseRows<T>(table: string, query: string): Promise<T[]> {
     const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/${table}?${query}`, {
       headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}` },
@@ -375,7 +380,7 @@ export class CampaignRoom {
       stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts,
     );
     if (stored.type === 'chat.private' && payload.to) {
-      const target = [...this.clients.values()].find((c) => c.userId === payload.to);
+      const target = this.allClients().find((c) => c.userId === payload.to);
       if (target) this.sendTo(target.ws, { type: stored.type, payload: { ...stored.payload, from: client.userId, fromName: client.name, id: stored.id, ts: stored.ts } });
       this.sendTo(client.ws, { type: stored.type, payload: { ...stored.payload, from: client.userId, fromName: client.name, id: stored.id, ts: stored.ts } });
     } else {
@@ -422,7 +427,8 @@ export class CampaignRoom {
   private relayVoice(from: Client, payload: { to?: string; data: unknown }) {
     if (!payload?.to) {
       // Broadcast offer/answer to all others (mesh signaling).
-      for (const [ws, c] of this.clients) {
+      for (const c of this.allClients()) {
+        const ws = c.ws;
         if (c.userId !== from.userId) this.sendTo(ws, { type: 'voice.signal', payload: { from: from.userId, fromName: from.name, data: payload.data } });
       }
       return;
@@ -441,7 +447,7 @@ export class CampaignRoom {
       return !!viewer && (m.from_id === viewer.userId || p.to === viewer.userId);
     });
     const states = this.state.storage.sql.exec<{ key: string; value: string }>('SELECT key, value FROM game_state').toArray();
-    const presence = [...this.clients.values()].map((c) => ({ userId: c.userId, name: c.name, isGM: c.isGM }));
+    const presence = this.allClients().map((c) => ({ userId: c.userId, name: c.name, isGM: c.isGM }));
     this.sendTo(ws, {
       type: 'welcome',
       payload: {
@@ -459,7 +465,8 @@ export class CampaignRoom {
 
   private broadcast(msg: unknown, except?: WebSocket) {
     const data = JSON.stringify(msg);
-    for (const [ws] of this.clients) {
+    for (const c of this.allClients()) {
+      const ws = c.ws;
       if (ws === except) continue;
       try { ws.send(data); } catch { /* peer gone */ }
     }
