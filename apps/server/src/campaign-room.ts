@@ -379,11 +379,13 @@ export class CampaignRoom {
         ? Array.isArray(character.saving_throws) && character.saving_throws.includes(stat)
         : kind === 'skill' && !!skill && Array.isArray(character.skills) && character.skills.some((s) => s.key === skill && s.proficient);
       const bonus = abilityMod + (proficient ? proficiency : 0);
-      const result = rollAbility(bonus, mode, client.userId, client.name);
-      result.expression = `${character.name}: ${kind === 'save' ? stat.toUpperCase() + ' save' : skill || stat.toUpperCase() + ' check'} ${mode === 'normal' ? '' : mode + ' '} ${bonus >= 0 ? '+' : ''}${bonus}`;
-      const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...result }, ts: result.timestamp };
-      this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
-      this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result } });
+      const expression = mode === 'normal'
+        ? `1d20${bonus >= 0 ? '+' : ''}${bonus}`
+        : `2d20k${mode === 'advantage' ? 'h' : 'l'}1${bonus >= 0 ? '+' : ''}${bonus}`;
+      // Keep character ownership/proficiency calculation on the server, while
+      // letting the player's actual physical dice determine the d20 face.
+      rollDice(expression, client.userId, client.name);
+      this.sendTo(client.ws, { type: 'dice.request', payload: { expression } });
     } catch (e) {
       this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Check failed' } });
     }
