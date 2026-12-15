@@ -57,6 +57,7 @@ export function emptyCharacter(): CharacterInput {
     armor_class: 10,
     speed: 30,
     skills: SKILLS.map((s) => ({ key: s.key, proficient: false })),
+    saving_throws: [],
     biography: '',
   };
 }
