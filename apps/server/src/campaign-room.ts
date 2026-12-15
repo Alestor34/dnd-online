@@ -426,7 +426,7 @@ export class CampaignRoom {
       }
       // Parse and keep unsupported shapes on the text-only server path.
       const template = rollDice(expression, client.userId, client.name);
-      if (!template.rolls.length || !/^(?:\\d*)d(?:4|6|8|10|12|20|100)(?:(?:kh|kl)\\d+)?(?:[+-]\\d+)?$/i.test(expression) || template.rolls.some((die) => die.sides !== 100 && ![4, 6, 8, 10, 12, 20].includes(die.sides))) {
+      if (!template.rolls.length || template.rolls.length > 12 || !/^(?:\\d*)d(?:4|6|8|10|12|20|100)(?:(?:kh|kl)\\d+)?(?:[+-]\\d+)?$/i.test(expression) || template.rolls.some((die) => die.sides !== 100 && ![4, 6, 8, 10, 12, 20].includes(die.sides))) {
         const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...template }, ts: template.timestamp };
         this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
         this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result: template } });
