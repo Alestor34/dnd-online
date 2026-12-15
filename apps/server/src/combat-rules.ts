@@ -129,3 +129,29 @@ export const CANTRIPS: Record<string, CantripDefinition> = {
   'ray of frost': { name: 'Ray of Frost', rangeFeet: 60, damage: '1d8', attackAbility: 'int', school: 'evocation', damageType: 'cold' },
   'eldritch blast': { name: 'Eldritch Blast', rangeFeet: 120, damage: '1d10', attackAbility: 'cha', school: 'evocation', damageType: 'force' },
 };
+
+export interface CombatSpell {
+  name: string;
+  level: number;
+  rangeFeet: number;
+  kind: 'attack' | 'save' | 'heal' | 'auto';
+  damage?: string;
+  damageType?: DamageType;
+  saveAbility?: Ability;
+  concentration?: boolean;
+  acBonus?: number;
+}
+export const COMBAT_SPELLS: Record<string, CombatSpell> = {
+  'magic missile': { name: 'Magic Missile', level: 1, rangeFeet: 120, kind: 'auto', damage: '3d4+3', damageType: 'force' },
+  'guiding bolt': { name: 'Guiding Bolt', level: 1, rangeFeet: 120, kind: 'attack', damage: '4d6', damageType: 'radiant' },
+  'cure wounds': { name: 'Cure Wounds', level: 1, rangeFeet: 5, kind: 'heal', damage: '1d8' },
+  'hold person': { name: 'Hold Person', level: 2, rangeFeet: 60, kind: 'save', saveAbility: 'wis', concentration: true },
+  'shield of faith': { name: 'Shield of Faith', level: 1, rangeFeet: 60, kind: 'auto', concentration: true, acBonus: 2 },
+};
+export function applyHealing(hp: HitPoints, amount: number): HitPoints {
+  if (![hp.current, hp.max, hp.temp, amount].every(Number.isFinite) || amount < 0 || hp.max < 1) throw new Error('Invalid healing value');
+  return { current: Math.min(Math.trunc(hp.max), Math.max(0, Math.trunc(hp.current)) + Math.trunc(amount)), max: Math.trunc(hp.max), temp: Math.max(0, Math.trunc(hp.temp)) };
+}
+export function concentrationSaveSucceeds(d20: number, constitutionModifier: number, proficiency: number, dc: number, proficient = false): boolean {
+  return d20 + constitutionModifier + (proficient ? proficiency : 0) >= dc;
+}
