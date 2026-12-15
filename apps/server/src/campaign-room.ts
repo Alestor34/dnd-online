@@ -58,6 +58,7 @@ export class CampaignRoom {
   private state: DurableObjectState;
   private env: Env;
   private clients = new Map<WebSocket, Client>();
+  private combatQueue: Promise<unknown> = Promise.resolve();
 
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
@@ -231,34 +232,34 @@ export class CampaignRoom {
         await this.handlePhysicalRoll(client, msg.payload as { expression?: string; label?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }>; modifier?: number });
         break;
       case 'token.move':
-        await this.handleTokenMove(client, msg.payload as { tokenId?: string; id?: string; x?: number; y?: number });
+        await this.withCombatLock(() => this.handleTokenMove(client, msg.payload as { tokenId?: string; id?: string; x?: number; y?: number }));
         break;
       case 'game.check':
         await this.handleCharacterCheck(client, msg.payload as { characterId?: string; skill?: string; ability?: string; mode?: 'normal' | 'advantage' | 'disadvantage'; kind?: 'skill' | 'ability' | 'save' });
         break;
       case 'combat.start':
-        await this.handleCombatStart(client);
+        await this.withCombatLock(() => this.handleCombatStart(client));
         break;
       case 'combat.next':
-        await this.handleCombatNext(client);
+        await this.withCombatLock(() => this.handleCombatNext(client));
         break;
       case 'combat.attack':
-        await this.handleCombatAttack(client, msg.payload as { targetId?: string; weapon?: string });
+        await this.withCombatLock(() => this.handleCombatAttack(client, msg.payload as { targetId?: string; weapon?: string }));
         break;
       case 'combat.cast':
-        await this.handleCombatCast(client, msg.payload as { targetId?: string; spell?: string });
+        await this.withCombatLock(() => this.handleCombatCast(client, msg.payload as { targetId?: string; spell?: string }));
         break;
       case 'combat.action':
-        await this.handleCombatTacticalAction(client, msg.payload as { action?: string });
+        await this.withCombatLock(() => this.handleCombatTacticalAction(client, msg.payload as { action?: string }));
         break;
       case 'combat.condition':
-        await this.handleCombatCondition(client, msg.payload as { targetId?: string; condition?: string; remove?: boolean; rounds?: number; level?: number });
+        await this.withCombatLock(() => this.handleCombatCondition(client, msg.payload as { targetId?: string; condition?: string; remove?: boolean; rounds?: number; level?: number }));
         break;
       case 'combat.terrain':
-        await this.handleCombatTerrain(client, msg.payload as { x?: number; y?: number; blocked?: boolean });
+        await this.withCombatLock(() => this.handleCombatTerrain(client, msg.payload as { x?: number; y?: number; blocked?: boolean }));
         break;
       case 'combat.long-rest':
-        await this.handleCombatLongRest(client);
+        await this.withCombatLock(() => this.handleCombatLongRest(client));
         break;
       case 'fog.reveal': {
         if (!await this.hasCurrentGMRole(client)) { this.sendTo(ws, { type: 'error', payload: { message: 'GM permission required' } }); return; }
@@ -331,6 +332,13 @@ export class CampaignRoom {
     });
     if (!res.ok) throw new Error('Could not verify campaign data');
     return await res.json() as T[];
+  }
+
+  /** Serialize state-changing encounter commands to prevent double actions and turn races. */
+  private withCombatLock<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.combatQueue.then(task, task);
+    this.combatQueue = next.then(() => undefined, () => undefined);
+    return next;
   }
 
   private async readCombatState(): Promise<Record<string, any> | null> {
