@@ -11,7 +11,7 @@
  *    Auth (JWT) AND the campaign_members table before joining.
  */
 import { rollDice, DiceRollResult } from './dice';
-import { abilityModifier, applyHealing, addCondition, canTakeActions, COMBAT_SPELLS, conditionAttackMode, concentrationSaveDc, consumeSpellSlot, exhaustionPenalty, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, type ConditionState, type DamageType } from './combat-rules';
+import { abilityModifier, applyHealing, addCondition, canTakeActions, CANTRIPS, COMBAT_SPELLS, conditionAttackMode, concentrationSaveDc, consumeSpellSlot, exhaustionPenalty, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, type ConditionState, type DamageType } from './combat-rules';
 
 export interface Env {
   SUPABASE_URL: string;
@@ -831,7 +831,7 @@ export class CampaignRoom {
       this.sendTo(client.ws, { type: 'error', payload: { message: 'Invalid token move' } }); return;
     }
     try {
-      const rows = await this.supabaseRows<{ id: string; character_id: string | null; kind: string; map_id: string; x: number; y: number; data: Record<string, unknown> }>(
+      const rows = await this.supabaseRows<{ id: string; character_id: string | null; kind: string; map_id: string; x: number; y: number; name: string; data: Record<string, unknown> }>(
         'tokens', `id=eq.${encodeURIComponent(tokenId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,character_id,kind,map_id,x,y,data&limit=1`,
       );
       const token = rows[0];
