@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '../lib/authStore';
 import { useRoom } from '../lib/roomStore';
-import { listMembers, createInvitation, listInvitations, type CampaignMember, type Invitation } from '../lib/campaigns';
+import { listMembers, listMyCampaigns, createInvitation, listInvitations, type CampaignMember, type Invitation } from '../lib/campaigns';
 import ChatPanel from '../components/ChatPanel';
 import CharactersTab from '../components/CharactersTab';
 import GMPanel from '../components/GMPanel';
@@ -16,7 +16,7 @@ export default function CampaignPage() {
   const { id } = useParams<{ id: string }>();
   const { session } = useAuth();
   const { conn, connect, disconnect, presence, myUserId, messages } = useRoom();
-  const [members, setMembers] = useState<CampaignMember[]>([]);
+  const [members, setMembers] = useState<CampaignMember[]>([]);\n  const [campaignName, setCampaignName] = useState('Campaign');
   const [invites, setInvites] = useState<Invitation[]>([]);
   const [isGM, setIsGM] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -70,7 +70,7 @@ export default function CampaignPage() {
       <header className="flex items-center justify-between gap-3 px-3 sm:px-4 py-3 border-b border-gold/20 bg-wood/90 backdrop-blur shrink-0">
         <div className="flex items-center gap-2 sm:gap-4 min-w-0">
           <Link to="/dashboard" className="btn-ghost text-xs px-2 sm:px-3 py-1 shrink-0">← <span className="hidden sm:inline">Dashboard</span></Link>
-          <h1 className="font-display text-gold text-base sm:text-lg truncate">Campaign</h1>
+          <h1 className="font-display text-gold text-base sm:text-lg truncate">{campaignName}</h1>
           <span className={`text-xs px-2 py-0.5 rounded-full border ${conn === 'online' ? 'border-green-600/50 text-green-400' : conn === 'connecting' ? 'border-ember/50 text-ember animate-pulse' : 'border-burgundy-bright/50 text-burgundy-bright'}`}>
             {conn === 'online' ? '● Connected' : conn === 'connecting' ? '◌ Connecting…' : '○ Offline — reconnecting'}
           </span>
@@ -148,7 +148,7 @@ export default function CampaignPage() {
               <CharactersTab campaignId={campaignId} userId={session.user.id} isGM={isGM} />
             ) : null}
           </div>
-          <nav className="lg:hidden grid grid-cols-5 border-t border-gold/20 bg-wood/95 shrink-0">
+          <nav className="lg:hidden grid border-t border-gold/20 bg-wood/95 shrink-0" style={{ gridTemplateColumns: `repeat(${isGM ? 5 : 4}, minmax(0, 1fr))` }}>
             {(['chat', 'characters', 'tabletop', 'rules', ...(isGM ? (['gm'] as const) : ([] as const))] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)} className={`py-3 text-xs font-display ${tab === t ? 'text-gold bg-gold/10' : 'text-parchment-dim'}`}>
                 {t === 'chat' ? '💬 Chat' : t === 'characters' ? '📜 Characters' : t === 'tabletop' ? '🗺 Table' : t === 'rules' ? '📖 Rules' : '🛡 DM'}
