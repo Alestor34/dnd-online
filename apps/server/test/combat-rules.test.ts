@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abilityModifier, addCondition, applyDamage, applyHealing, canTakeActions, concentrationSaveDc, consumeSpellSlot, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, tickConditions } from '../src/combat-rules.ts';
+import { abilityModifier, addCondition, conditionAttackMode, applyDamage, applyHealing, canTakeActions, concentrationSaveDc, consumeSpellSlot, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, tickConditions } from '../src/combat-rules.ts';
 
 test('ability modifiers use floor for odd and low scores', () => {
   assert.equal(abilityModifier(8), -1);
@@ -88,4 +88,21 @@ test('diagonal path cannot cut through blocked corners', () => {
 test('opportunity attack triggers only when leaving reach', () => {
   assert.equal(opportunityAttackProvoked({ x: 1, y: 1 }, { x: 3, y: 1 }, { x: 0, y: 1 }), true);
   assert.equal(opportunityAttackProvoked({ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 0, y: 1 }), false);
+});
+
+test('advantage and disadvantage cancel each other', () => {
+  const attacker = addCondition([], { name: 'poisoned' });
+  const target = addCondition([], { name: 'restrained' });
+  assert.equal(conditionAttackMode(attacker, target), 'normal');
+});
+
+test('invisibility gives the defender the correct attack disadvantage', () => {
+  const invisibleTarget = addCondition([], { name: 'invisible' });
+  assert.equal(conditionAttackMode([], invisibleTarget), 'disadvantage');
+});
+
+test('prone targets grant melee advantage but ranged disadvantage', () => {
+  const prone = addCondition([], { name: 'prone' });
+  assert.equal(conditionAttackMode([], prone, true), 'advantage');
+  assert.equal(conditionAttackMode([], prone, false), 'disadvantage');
 });
