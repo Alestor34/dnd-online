@@ -40,11 +40,15 @@ export default function CharacterCreator({ campaignId, userId, onCreated, onClos
     const stats = { ...input.stats };
     const order: (typeof STAT_KEYS)[number][] = ['str', 'con', 'dex', 'cha', 'int', 'wis'];
     order.forEach((k, i) => { stats[k] = STANDARD_ARRAY[i]; });
-    // HP recalculation suggestion: level 1 → 10 + con mod for a fresh hero is class-dependent;
-    // keep it simple: max HP = 10 + con mod + 2 per level beyond 1.
     const conMod = Math.floor((stats.con - 10) / 2);
+    const cls = input.cls.toLowerCase();
+    const hitDie = cls.includes('wizard') ? 6
+      : ['bard', 'cleric', 'druid', 'rogue', 'monk', 'warlock'].some((name) => cls.includes(name)) ? 8
+      : ['fighter', 'paladin', 'ranger'].some((name) => cls.includes(name)) ? 10
+      : cls.includes('barbarian') ? 12 : 8;
+    const hp = Math.max(1, hitDie + conMod);
     set('stats', stats);
-    set('hit_points', { current: 10 + conMod, max: 10 + conMod, temp: 0 });
+    set('hit_points', { current: hp, max: hp, temp: 0 });
   }
 
   async function submit(e: React.FormEvent) {
