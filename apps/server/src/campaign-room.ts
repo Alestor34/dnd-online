@@ -224,7 +224,10 @@ export class CampaignRoom {
         await this.handleChat(client, msg.payload as { text?: string; to?: string | null });
         break;
       case 'dice.roll':
-        await this.handleRoll(client, msg.payload as { expression?: string });
+        await this.handleRoll(client, msg.payload as { expression?: string; ability?: string; abilityMod?: number });
+        break;
+      case 'dice.result':
+        await this.handlePhysicalRoll(client, msg.payload as { expression?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }>; modifier?: number });
         break;
       case 'token.move':
         await this.handleTokenMove(client, msg.payload as { tokenId?: string; id?: string; x?: number; y?: number });
@@ -412,30 +415,43 @@ export class CampaignRoom {
   }
 
   private async handleRoll(client: Client, payload: { expression?: string; ability?: string; abilityMod?: number }) {
-    let result: DiceRollResult;
     try {
+      let expression = String(payload?.expression ?? '1d20');
       if (payload?.ability === 'normal' || payload?.ability === 'advantage' || payload?.ability === 'disadvantage') {
-        // Ability check via quick-action buttons: server computes the roll.
         const mod = Math.max(-20, Math.min(20, Math.trunc(Number(payload.abilityMod) || 0)));
-        result = rollAbility(mod, payload.ability, client.userId, client.name);
-        const label = payload.ability === 'advantage' ? 'Advantage d20' : payload.ability === 'disadvantage' ? 'Disadvantage d20' : 'd20';
-        result.expression = `${label}${mod > 0 ? `+${mod}` : mod < 0 ? `${mod}` : ''}`;
-      } else {
-        result = rollDice(String(payload?.expression ?? '1d20'), client.userId, client.name);
+        expression = payload.ability === 'normal' ? `1d20${mod >= 0 ? '+' : ''}${mod}` : `2d20k${payload.ability === 'advantage' ? 'h' : 'l'}1${mod >= 0 ? '+' : ''}${mod}`;
       }
+      // Parse once on the server to reject unsupported notation before asking the
+      // roller's browser to animate it. The submitted physical faces are final.
+      rollDice(expression, client.userId, client.name);
+      this.sendTo(client.ws, { type: 'dice.request', payload: { expression } });
     } catch (e) {
       this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Roll failed' } });
-      return;
     }
-    const stored: StoredMessage = {
-      id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name,
-      payload: { ...result }, ts: result.timestamp,
-    };
-    this.state.storage.sql.exec(
-      'INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)',
-      stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts,
-    );
-    this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result } });
+  }
+
+  private async handlePhysicalRoll(client: Client, payload: { expression?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }>; modifier?: number }) {
+    try {
+      const expression = String(payload?.expression ?? '');
+      const template = rollDice(expression, client.userId, client.name);
+      const submitted = Array.isArray(payload?.rolls) ? payload.rolls : [];
+      if (submitted.length !== template.rolls.length) throw new Error('Invalid physical dice result');
+      const rolls = template.rolls.map((die, i) => {
+        const face = submitted[i];
+        if (!face || face.sides !== die.sides || face.die !== die.die || !Number.isInteger(face.value) || face.value < 1 || face.value > die.sides) {
+          throw new Error('Invalid physical dice face');
+        }
+        return { die: die.die, sides: die.sides, value: face.value, kept: face.kept !== false };
+      });
+      const modifier = template.modifier;
+      const total = rolls.reduce((sum, die) => sum + (die.kept === false ? 0 : die.value), 0) + modifier;
+      const result: DiceRollResult = { expression, rolls, modifier, total, rollerId: client.userId, rollerName: client.name, timestamp: Date.now() };
+      const stored: StoredMessage = { id: crypto.randomUUID(), type: 'dice.roll', from: client.userId, fromName: client.name, payload: { ...result }, ts: result.timestamp };
+      this.state.storage.sql.exec('INSERT INTO messages (id, type, from_id, from_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?)', stored.id, stored.type, stored.from, stored.fromName, JSON.stringify(stored.payload), stored.ts);
+      this.broadcast({ type: 'dice.roll', payload: { id: stored.id, ts: stored.ts, result } });
+    } catch (e) {
+      this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Physical roll failed' } });
+    }
   }
 
   private async handleStateUpdate(client: Client, key: string, payload: unknown) {
