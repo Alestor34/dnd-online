@@ -11,7 +11,7 @@
  *    Auth (JWT) AND the campaign_members table before joining.
  */
 import { rollDice, DiceRollResult } from './dice';
-import { abilityModifier, applyDamage, applyHealing, addCondition, canTakeActions, COMBAT_SPELLS, conditionAttackMode, concentrationSaveDc, consumeSpellSlot, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, type ConditionState, type DamageType } from './combat-rules';
+import { abilityModifier, applyHealing, addCondition, canTakeActions, COMBAT_SPELLS, conditionAttackMode, concentrationSaveDc, consumeSpellSlot, findGridPath, gridDistanceFeet, movementSpeed, opportunityAttackProvoked, proficiencyBonus, resolveDamage, type ConditionState, type DamageType } from './combat-rules';
 
 export interface Env {
   SUPABASE_URL: string;
@@ -835,6 +835,13 @@ export class CampaignRoom {
           if (enemyTeam === moverTeam) continue;
           const enemyCombatant = combat.combatants.find((c: Record<string, any>) => c.id === enemy.id);
           if (!enemyCombatant || enemyCombatant.reactionUsed) continue;
+          let enemyConditions: ConditionState[] = Array.isArray(enemy.data?.conditions) ? enemy.data.conditions as ConditionState[] : [];
+          if (enemy.character_id) {
+            const c = (await this.supabaseRows<{ conditions: ConditionState[] }>('characters',
+              `id=eq.${encodeURIComponent(enemy.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`))[0];
+            enemyConditions = c?.conditions ?? [];
+          }
+          if (!canTakeActions(enemyConditions)) continue;
           if (!opportunityAttackProvoked({ x: Number(token.x), y: Number(token.y) }, { x, y }, { x: Number(enemy.x), y: Number(enemy.y) }, Number(enemy.data?.reach ?? 5), 5)) continue;
           enemyCombatant.reactionUsed = true;
           let attackBonus = abilityModifier(Number(enemy.data?.str ?? 12)) + Number(enemy.data?.proficiency ?? 2);
@@ -851,11 +858,21 @@ export class CampaignRoom {
               `id=eq.${encodeURIComponent(enemy.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,level&limit=1`))[0];
             if (c) attackBonus = abilityModifier(Number(c.stats.str)) + proficiencyBonus(c.level);
           }
-          const attack = rollDice(`1d20${attackBonus >= 0 ? '+' : ''}${attackBonus}`, client.userId, client.name);
-          const natural = attack.rolls[0]?.value ?? 0;
+          let moverConditions: ConditionState[] = Array.isArray(token.data?.conditions) ? token.data.conditions as ConditionState[] : [];
+          if (token.character_id) {
+            const c = (await this.supabaseRows<{ conditions: ConditionState[] }>('characters',
+              `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=conditions&limit=1`))[0];
+            moverConditions = c?.conditions ?? [];
+          }
+          const mode = conditionAttackMode(enemyConditions, moverConditions);
+          const expression = mode === 'normal' ? `1d20${attackBonus >= 0 ? '+' : ''}${attackBonus}`
+            : `2d20k${mode === 'advantage' ? 'h' : 'l'}1${attackBonus >= 0 ? '+' : ''}${attackBonus}`;
+          const attack = rollDice(expression, client.userId, client.name);
+          const natural = attack.rolls.find((r) => r.kept !== false)?.value ?? 0;
           let damage = 0;
-          if (natural === 20 || (natural !== 1 && attack.total >= targetAC)) {
-            const dmg = rollDice(natural === 20 ? '2d6' : '1d6', client.userId, client.name);
+          const critical = natural === 20 || (moverConditions.some((c) => c.name === 'paralyzed' || c.name === 'unconscious'));
+          if (critical || (natural !== 1 && attack.total >= targetAC)) {
+            const dmg = rollDice(critical ? '2d6' : '1d6', client.userId, client.name);
             damage = dmg.total;
             const resolved = resolveDamage(targetHp, damage, 'slashing', targetDefenses);
             targetHp = resolved.hitPoints;
