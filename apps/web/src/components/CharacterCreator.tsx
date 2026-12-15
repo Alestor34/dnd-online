@@ -6,6 +6,9 @@ import CharacterModel from './CharacterModel';
 import { CHARACTER_PRESETS } from '../lib/characterPresets';
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
+const RACES = ['Human', 'Elf', 'High Elf', 'Wood Elf', 'Half-Elf', 'Dwarf', 'Hill Dwarf', 'Mountain Dwarf', 'Halfling', 'Lightfoot Halfling', 'Stout Halfling', 'Gnome', 'Tiefling', 'Dragonborn', 'Half-Orc', 'Orc', 'Goliath', 'Tabaxi'];
+const CLASSES = ['Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter', 'Monk', 'Paladin', 'Ranger', 'Rogue', 'Sorcerer', 'Warlock', 'Wizard'];
+const BACKGROUNDS = ['Acolyte', 'Charlatan', 'Criminal', 'Entertainer', 'Folk Hero', 'Guild Artisan', 'Hermit', 'Noble', 'Outlander', 'Sage', 'Sailor', 'Soldier', 'Urchin'];
 
 interface Props {
   campaignId: string;
@@ -91,10 +94,10 @@ export default function CharacterCreator({ campaignId, userId, onCreated, onClos
       <div className="flex items-center justify-between gap-2 mb-2"><h3 className="font-display text-gold text-sm">Personal details</h3><span className="text-[10px] text-parchment-dim">All fields can be changed</span></div>
       <div className="grid gap-3 sm:grid-cols-2 mb-4">
         <input className="input-rune" placeholder="Character name *" value={input.name} onChange={(e) => set('name', e.target.value)} maxLength={60} required />
-        <input className="input-rune" placeholder="Race / species" value={input.race} onChange={(e) => set('race', e.target.value)} maxLength={40} />
-        <input className="input-rune" placeholder="Class" value={input.cls} onChange={(e) => set('cls', e.target.value)} maxLength={40} />
-        <input className="input-rune" placeholder="Background" value={input.background} onChange={(e) => set('background', e.target.value)} maxLength={40} />
-        <input className="input-rune" placeholder="Alignment (e.g. Chaotic Good)" value={input.alignment} onChange={(e) => set('alignment', e.target.value)} maxLength={40} />
+        <label className="text-xs text-parchment-dim">Race<select className="input-rune mt-1 w-full" value={input.race} onChange={(e) => set('race', e.target.value)}><option value="">Choose a race…</option>{RACES.map((race) => <option key={race} value={race}>{race}</option>)}</select></label>
+        <label className="text-xs text-parchment-dim">Class<select className="input-rune mt-1 w-full" value={input.cls} onChange={(e) => set('cls', e.target.value)}><option value="">Choose a class…</option>{CLASSES.map((cls) => <option key={cls} value={cls}>{cls}</option>)}</select></label>
+        <label className="text-xs text-parchment-dim">Background<select className="input-rune mt-1 w-full" value={input.background} onChange={(e) => set('background', e.target.value)}><option value="">Choose a background…</option>{BACKGROUNDS.map((background) => <option key={background} value={background}>{background}</option>)}</select></label>
+        <label className="text-xs text-parchment-dim">Alignment<select className="input-rune mt-1 w-full" value={input.alignment} onChange={(e) => set('alignment', e.target.value)}><option value="">Choose alignment…</option>{['Lawful Good','Neutral Good','Chaotic Good','Lawful Neutral','True Neutral','Chaotic Neutral','Lawful Evil','Neutral Evil','Chaotic Evil','Unaligned'].map((a) => <option key={a} value={a}>{a}</option>)}</select></label>
         <div className="flex items-center gap-2 text-sm text-parchment-dim">
           Level
           <input type="number" min={1} max={20} className="input-rune !py-1 w-20 text-center" value={input.level}
