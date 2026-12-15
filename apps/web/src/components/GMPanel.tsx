@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRoom } from '../lib/roomStore';
-import { API_URL } from '../lib/supabase';
+import { API_URL, supabase } from '../lib/supabase';
 import { listNotes, addNote, deleteNote, type GmNote } from '../lib/gmNotes';
 
 interface Combatant {
@@ -61,7 +61,7 @@ export default function GMPanel({ campaignId, userId, playerName }: { campaignId
 
 /* ---------------- Encounter tracker ---------------- */
 
-function EncounterTracker({ userId, playerName, combat, push }: { userId: string; playerName: string; combat: CombatState; push: (d: unknown) => void }) {
+function EncounterTracker({ userId: _userId, playerName: _playerName, combat, push }: { userId: string; playerName: string; combat: CombatState; push: (d: unknown) => void }) {
   const [name, setName] = useState('');
   const [bonus, setBonus] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -79,10 +79,13 @@ function EncounterTracker({ userId, playerName, combat, push }: { userId: string
 
   async function rollInit(c: Combatant): Promise<number | null> {
     try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) return null;
       const res = await fetch(`${API_URL}/api/roll`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expression: c.bonus ? `1d20${c.bonus > 0 ? '+' : ''}${c.bonus}` : '1d20', rollerId: userId, rollerName: playerName }),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ campaignId: (useRoom.getState().campaignId), expression: c.bonus ? `1d20${c.bonus > 0 ? '+' : ''}${c.bonus}` : '1d20' }),
       });
       if (!res.ok) return null;
       const r = (await res.json()) as { total: number };
