@@ -53,3 +53,5 @@ grant execute on function public.gm_set_character_private(uuid, boolean) to auth
 
 -- The join RPC remains the only player path to join an existing campaign.
 -- It validates the invitation code, expiry and use limit under SECURITY DEFINER.
+
+ALTER TABLE public.characters ADD COLUMN IF NOT EXISTS saving_throws jsonb NOT NULL DEFAULT '[]'::jsonb;
