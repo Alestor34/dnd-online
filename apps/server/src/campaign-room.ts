@@ -685,7 +685,7 @@ export class CampaignRoom {
       if (!map || x < 0 || y < 0 || x >= map.cells_wide || y >= map.cells_high) throw new Error('Terrain cell is outside the active map');
       const combat = await this.readCombatState();
       if (!combat?.active || combat.mapId !== map.id) throw new Error('Start combat on the active map before editing tactical terrain');
-      const blocked = new Set<string>((combat.mapId === token.map_id ? combat.terrain?.blocked ?? [] : []) as string[]);
+      const blocked = new Set<string>((combat.mapId === map.id ? combat.terrain?.blocked ?? [] : []) as string[]);
       const key = `${x},${y}`;
       if (payload?.blocked === false || (payload?.blocked === undefined && blocked.has(key))) blocked.delete(key);
       else blocked.add(key);
