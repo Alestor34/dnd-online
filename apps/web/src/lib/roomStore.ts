@@ -35,7 +35,7 @@ interface RoomState {
   gameState: Record<string, unknown>;
   socket: GameSocket | null;
   voiceListener: ((ev: Extract<SocketEvent, { type: 'voice.signal' | 'voice.state' }>) => void) | null;
-  liveRoll: { id: string; result: DiceRollResult } | null;
+  liveRoll: { id: string; result: DiceRollResult } | null;\n  pendingPhysicalRoll: { expression: string } | null;\n  submitPhysicalRoll: (rolls: DiceRollResult['rolls']) => void;
   dismissLiveRoll: () => void;
   connect: (campaignId: string) => Promise<void>;
   disconnect: () => void;
@@ -87,7 +87,7 @@ export const useRoom = create<RoomState>((set, get) => ({
 
   async connect(campaignId) {
     get().disconnect();
-    set({ campaignId, conn: 'connecting', messages: [], presence: new Map(), gameState: {}, liveRoll: null });
+    set({ campaignId, conn: 'connecting', messages: [], presence: new Map(), gameState: {}, liveRoll: null, pendingPhysicalRoll: null });
     const socket = new GameSocket(campaignId);
     set({ socket });
 
@@ -127,7 +127,7 @@ export const useRoom = create<RoomState>((set, get) => ({
         case 'chat.private':
           set((s) => ({ messages: [...s.messages.slice(-499), toChatMessage(ev)] }));
           break;
-        case 'dice.roll': {
+        case 'dice.request':\n          set({ pendingPhysicalRoll: { expression: ev.payload.expression } });\n          break;\n        case 'dice.roll': {
           const m = toChatMessage(ev);
           // liveRoll drives the 3D dice tray; history replays stay text-only
           set((s) => ({
@@ -181,7 +181,7 @@ export const useRoom = create<RoomState>((set, get) => ({
       (s as unknown as { _unsub?: () => void })._unsub?.();
       s.close();
     }
-    set({ socket: null, conn: 'offline', campaignId: null, liveRoll: null });
+    set({ socket: null, conn: 'offline', campaignId: null, liveRoll: null, pendingPhysicalRoll: null });
   },
 
   dismissLiveRoll() {
