@@ -244,7 +244,9 @@ export const useRoom = create<RoomState>((set, get) => ({
 
   sendCombatLongRest() {
     get().socket?.send({ type: 'combat.long-rest' });
-  },\n\n  sendCombatCommand(command) {
+  },
+
+  sendCombatCommand(command) {
     get().socket?.send({ type: command === 'start' ? 'combat.start' : 'combat.next' });
   },
 
