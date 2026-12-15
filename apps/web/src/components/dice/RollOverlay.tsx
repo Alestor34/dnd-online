@@ -49,14 +49,14 @@ export default function RollOverlay() {
   const [faces, setFaces] = useState<Record<string, number>>({});
   const [showing, setShowing] = useState(false);
   const faceRef = useRef<Record<string, number>>({});
-  const prepared = useMemo(() => pending ? prepare(pending.expression) : null, [pending?.expression]);
+  const prepared = useMemo(() => pending ? prepare(pending.expression) : null, [pending?.expression, pending?.requestId]);
   const skin = SKINS.find((s) => s.id === skinId) ?? SKINS[0];
 
   useEffect(() => {
     faceRef.current = {};
     setFaces({});
     setShowing(!!pending && !!prepared);
-  }, [pending?.expression, prepared]);
+  }, [pending?.requestId, prepared]);
 
   function settle(key: string, value: number) {
     if (!pending || !prepared || faceRef.current[key] !== undefined) return;
