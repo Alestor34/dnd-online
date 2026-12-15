@@ -6,7 +6,7 @@
 
 export interface DiceRollResult {
   expression: string;
-  rolls: { die: number; sides: number; value: number }[];
+  rolls: { die: number; sides: number; value: number; kept?: boolean }[];
   modifier: number;
   total: number;
   rollerId: string;
@@ -58,20 +58,24 @@ export function rollDice(expression: string, rollerId: string, rollerName: strin
     if (count < 1 || count > MAX_DICE) throw new Error(`Dice count must be 1-${MAX_DICE}`);
     if (sides < 2 || sides > MAX_SIDES) throw new Error(`Die sides must be 2-${MAX_SIDES}`);
 
-    for (let i = 0; i < count; i++) rolls.push({ die: i + 1, sides, value: secureRoll(sides) });
+    for (let i = 0; i < count; i++) rolls.push({ die: i + 1, sides, value: secureRoll(sides), kept: true });
 
     // keep-highest / keep-lowest (e.g. 4d6kh3)
     const keepMatch = m[3] ? /^(kh|kl)(\d+)$/.exec(m[3]) : null;
     if (keepMatch) {
-      const n = Math.min(parseInt(keepMatch[2], 10), rolls.length);
+      const n = parseInt(keepMatch[2], 10);
+      if (!Number.isInteger(n) || n < 1 || n > rolls.length) {
+        throw new Error(`Keep count must be 1-${rolls.length}`);
+      }
       const sorted = [...rolls].sort((a, b) => (keepMatch[1] === 'kh' ? b.value - a.value : a.value - b.value));
       const kept = new Set(sorted.slice(0, n).map((r) => r.die));
-      for (const r of rolls) if (!kept.has(r.die)) r.value = 0; // 0 = dropped
+      // Preserve every rolled face for the log/animation; kept controls scoring.
+      for (const r of rolls) r.kept = kept.has(r.die);
     }
   }
   // else: flat number expression like "17" -> no dice, value handled as total below
 
-  const diceTotal = rolls.reduce((s, r) => s + r.value, 0);
+  const diceTotal = rolls.reduce((s, r) => s + (r.kept === false ? 0 : r.value), 0);
   const flat = m[2] === undefined ? parseInt(m[4] ?? '0', 10) : 0;
   const total = diceTotal + flat + modifier;
 
@@ -86,7 +90,7 @@ export function rollAbility(modifier: number, mode: 'normal' | 'advantage' | 'di
   const keptDie = mode === 'advantage'
     ? (a.value >= b.value ? a : b)
     : (a.value <= b.value ? a : b);
-  res.rolls = [keptDie];
+  res.rolls = res.rolls.map((die) => ({ ...die, kept: die.die === keptDie.die }));
   res.total = keptDie.value + modifier;
   return res;
 }
