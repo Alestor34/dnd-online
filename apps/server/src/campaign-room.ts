@@ -438,7 +438,7 @@ export class CampaignRoom {
     }
   }
 
-  private async handlePhysicalRoll(client: Client, payload: { expression?: string; label?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }>; modifier?: number }) {
+  private async handlePhysicalRoll(client: Client, payload: { expression?: string; label?: string; rolls?: Array<{ die: number; sides: number; value: number; kept?: boolean }> }) {
     try {
       const expression = String(payload?.expression ?? '');
       const template = rollDice(expression, client.userId, client.name);
