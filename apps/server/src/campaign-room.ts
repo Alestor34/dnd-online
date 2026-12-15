@@ -597,11 +597,11 @@ export class CampaignRoom {
       } else if (spell?.kind === 'save') {
         const saveAbility = spell.saveAbility ?? 'wis';
         const targetStats = target.character_id
-          ? (await this.supabaseRows<{ stats: Record<string, number>; saving_throws?: string[]; level: number }>('characters',
-            `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,saving_throws,level&limit=1`))[0]
+          ? (await this.supabaseRows<{ stats: Record<string, number>; saving_throws?: string[]; level: number; conditions: ConditionState[] }>('characters',
+            `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,saving_throws,level,conditions&limit=1`))[0]
           : null;
         const targetScore = Number(targetStats?.stats?.[saveAbility] ?? target.data[saveAbility] ?? 10);
-        const saveBonus = abilityModifier(targetScore) + (targetStats?.saving_throws?.includes(saveAbility) ? proficiencyBonus(targetStats.level) : 0);
+        const saveBonus = abilityModifier(targetScore) + (targetStats?.saving_throws?.includes(saveAbility) ? proficiencyBonus(targetStats.level) : 0) - exhaustionPenalty(targetStats?.conditions ?? []);
         const save = rollDice(`1d20${saveBonus >= 0 ? '+' : ''}${saveBonus}`, client.userId, client.name);
         natural = save.rolls[0]?.value ?? 0; attackTotal = save.total;
         const dc = 8 + prof + abilityMod;
@@ -804,15 +804,21 @@ export class CampaignRoom {
   private async handleCombatLongRest(client: Client) {
     try {
       if (!await this.hasCurrentGMRole(client)) throw new Error('Only the GM can grant a long rest');
-      const members = await this.supabaseRows<{ id: string; hit_points: { current: number; max: number; temp: number }; spell_slots: Array<{ level: number; max: number; used: number }> }>('characters',
-        `campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,hit_points,spell_slots`);
+      const members = await this.supabaseRows<{ id: string; hit_points: { current: number; max: number; temp: number }; spell_slots: Array<{ level: number; max: number; used: number }>; conditions: ConditionState[] }>('characters',
+        `campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,hit_points,spell_slots,conditions`);
       for (const character of members) {
         const hp = character.hit_points ?? { current: 1, max: 1, temp: 0 };
         const res = await fetch(`${this.env.SUPABASE_URL}/rest/v1/characters?id=eq.${encodeURIComponent(character.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, {
           method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-          body: JSON.stringify({ hit_points: { ...hp, current: hp.max }, spell_slots: (character.spell_slots ?? []).map((slot) => ({ ...slot, used: 0 })), concentration: null }),
+          body: JSON.stringify({ hit_points: { ...hp, current: hp.max }, spell_slots: (character.spell_slots ?? []).map((slot) => ({ ...slot, used: 0 })), conditions: (character.conditions ?? []).flatMap((c) => c.name === 'exhaustion' ? ((c.level ?? 1) > 1 ? [{ ...c, level: (c.level ?? 1) - 1 }] : []) : [c]), concentration: null }),
         });
         if (!res.ok) throw new Error('Could not restore a character after long rest');
+      }
+      const creatures = await this.supabaseRows<{ id: string; data: Record<string, unknown> }>('tokens', `campaign_id=eq.${encodeURIComponent(client.campaignId)}&kind=neq.pc&select=id,data`);
+      for (const creature of creatures) {
+        const conditions = Array.isArray(creature.data.conditions) ? creature.data.conditions as ConditionState[] : [];
+        const nextConditions = conditions.flatMap((c) => c.name === 'exhaustion' ? ((c.level ?? 1) > 1 ? [{ ...c, level: (c.level ?? 1) - 1 }] : []) : [c]);
+        await fetch(`${this.env.SUPABASE_URL}/rest/v1/tokens?id=eq.${encodeURIComponent(creature.id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}`, { method: 'PATCH', headers: { apikey: this.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${this.env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ data: { ...creature.data, conditions, concentration: null } }) });
       }
       const combat = await this.readCombatState();
       if (combat) await this.writeCombatState({ ...combat, active: false, log: [...(combat.log ?? []), { id: crypto.randomUUID(), text: 'The GM granted a long rest. Hit points and spell slots are restored; concentration ends.', ts: Date.now() }].slice(-100) }, client.userId);
@@ -955,7 +961,7 @@ export class CampaignRoom {
       this.sendTo(client.ws, { type: 'error', payload: { message: 'Choose a valid character and skill' } }); return;
     }
     try {
-      const rows = await this.supabaseRows<{ owner_id: string; level: number; stats: Record<string, number>; skills: Array<{ key: string; proficient: boolean }>; saving_throws: string[]; name: string }>(
+      const rows = await this.supabaseRows<{ owner_id: string; level: number; stats: Record<string, number>; skills: Array<{ key: string; proficient: boolean }>; saving_throws: string[]; conditions: ConditionState[]; name: string }>(
         'characters', `id=eq.${encodeURIComponent(characterId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=owner_id,level,stats,skills,saving_throws,name&limit=1`,
       );
       const character = rows[0];
@@ -970,7 +976,7 @@ export class CampaignRoom {
       const proficient = kind === 'save'
         ? Array.isArray(character.saving_throws) && character.saving_throws.includes(stat)
         : kind === 'skill' && !!skill && Array.isArray(character.skills) && character.skills.some((s) => s.key === skill && s.proficient);
-      const bonus = abilityMod + (proficient ? proficiency : 0);
+      const bonus = abilityMod + (proficient ? proficiency : 0) - exhaustionPenalty(character.conditions ?? []);
       const expression = mode === 'normal'
         ? `1d20${bonus >= 0 ? '+' : ''}${bonus}`
         : `2d20k${mode === 'advantage' ? 'h' : 'l'}1${bonus >= 0 ? '+' : ''}${bonus}`;
