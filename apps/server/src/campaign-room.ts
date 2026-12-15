@@ -405,7 +405,7 @@ export class CampaignRoom {
 
   private async handleCombatAttack(client: Client, payload: { targetId?: string; weapon?: string }) {
     try {
-      const { combat, actor, token } = await this.getActingCombatant(client);
+      const { combat, actor, token, conditions } = await this.getActingCombatant(client);
       const targetId = String(payload?.targetId ?? '');
       if (!/^[0-9a-f-]{36}$/i.test(targetId) || targetId === token.id) throw new Error('Choose a valid target');
       const targets = await this.supabaseRows<{ id: string; map_id: string; character_id: string | null; kind: string; name: string; x: number; y: number; data: Record<string, unknown> }>('tokens', `id=eq.${encodeURIComponent(targetId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,map_id,character_id,kind,name,x,y,data&limit=1`);
@@ -413,7 +413,7 @@ export class CampaignRoom {
       if (!target || target.map_id !== token.map_id) throw new Error('Target is not on this encounter map');
       const distance = gridDistanceFeet(Number(token.x), Number(token.y), Number(target.x), Number(target.y), 5);
       if (distance > 5) throw new Error('Target is outside melee reach (5 ft)');
-      let str = 10, dex = 10, level = 1, proficiency = 2, ac = Number(target.data?.ac ?? 10);
+      let str = 10, dex = 10, level = 1, ac = Number(target.data?.ac ?? 10);
       if (token.character_id) {
         const chars = await this.supabaseRows<{ stats: Record<string, number>; level: number; owner_id: string }>('characters', `id=eq.${encodeURIComponent(token.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=stats,level,owner_id&limit=1`);
         if (!chars[0]) throw new Error('Attacking character not found');
@@ -426,33 +426,49 @@ export class CampaignRoom {
         if (chars[0]) ac = Number(chars[0].armor_class);
       }
       const weapon = String(payload?.weapon ?? 'longsword').toLowerCase();
-      const weapons: Record<string, { damage: string; finesse: boolean }> = {
-        longsword: { damage: '1d8', finesse: false }, battleaxe: { damage: '1d8', finesse: false },
-        dagger: { damage: '1d4', finesse: true }, shortsword: { damage: '1d6', finesse: true },
+      const weapons: Record<string, { damage: string; finesse: boolean; damageType: DamageType }> = {
+        longsword: { damage: '1d8', finesse: false, damageType: 'slashing' }, battleaxe: { damage: '1d8', finesse: false, damageType: 'slashing' },
+        dagger: { damage: '1d4', finesse: true, damageType: 'piercing' }, shortsword: { damage: '1d6', finesse: true, damageType: 'piercing' },
       };
       const chosen = weapons[weapon];
       if (!chosen) throw new Error('Choose a supported weapon');
       const ability = chosen.finesse ? Math.max(abilityModifier(str), abilityModifier(dex)) : abilityModifier(str);
       const bonus = ability + (token.character_id ? proficiencyBonus(level) : Number(token.data?.proficiency ?? 2));
-      const attack = rollDice(`1d20${bonus >= 0 ? '+' : ''}${bonus}`, client.userId, client.name);
-      const natural = attack.rolls[0]?.value ?? 0;
+      let targetConditions: ConditionState[] = Array.isArray(target.data?.conditions) ? target.data.conditions as ConditionState[] : [];
+      let defenses = {
+        resistances: (target.data?.resistances ?? []) as DamageType[],
+        vulnerabilities: (target.data?.vulnerabilities ?? []) as DamageType[],
+        immunities: (target.data?.immunities ?? []) as DamageType[],
+      };
+      if (target.character_id) {
+        const chars = await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number }; conditions: ConditionState[]; damage_resistances: DamageType[]; damage_vulnerabilities: DamageType[]; damage_immunities: DamageType[] }>('characters',
+          `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=hit_points,conditions,damage_resistances,damage_vulnerabilities,damage_immunities&limit=1`);
+        if (chars[0]) {
+          hp = chars[0].hit_points;
+          targetConditions = chars[0].conditions ?? [];
+          defenses = { resistances: chars[0].damage_resistances ?? [], vulnerabilities: chars[0].damage_vulnerabilities ?? [], immunities: chars[0].damage_immunities ?? [] };
+        }
+      }
+      const mode = conditionAttackMode(conditions, targetConditions);
+      const expression = mode === 'normal' ? `1d20${bonus >= 0 ? '+' : ''}${bonus}`
+        : `2d20k${mode === 'advantage' ? 'h' : 'l'}1${bonus >= 0 ? '+' : ''}${bonus}`;
+      const attack = rollDice(expression, client.userId, client.name);
+      const natural = attack.rolls.find((r) => r.kept !== false)?.value ?? 0;
       const critical = natural === 20;
       const hit = critical || (natural !== 1 && attack.total >= ac);
-      let damage = 0;
+      let damage = 0, finalDamage = 0;
       let hp = { current: Number(target.data?.hp ?? 1), max: Number(target.data?.maxHp ?? target.data?.hp ?? 1), temp: Number(target.data?.tempHp ?? 0) };
-      if (target.character_id) {
-        const chars = await this.supabaseRows<{ hit_points: { current: number; max: number; temp: number } }>('characters', `id=eq.${encodeURIComponent(target.character_id)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=hit_points&limit=1`);
-        if (chars[0]) hp = chars[0].hit_points;
-      }
       if (hit) {
         const dmg = rollDice(`${critical ? '2' : '1'}${chosen.damage.slice(1)}${ability >= 0 ? '+' : ''}${ability}`, client.userId, client.name);
         damage = Math.max(0, dmg.total);
-        const applied = applyDamage(hp, damage);
-        hp = applied.hitPoints;
+        const resolved = resolveDamage(hp, damage, chosen.damageType, defenses);
+        finalDamage = resolved.finalDamage;
+        hp = resolved.hitPoints;
         await this.persistTargetHp(client.campaignId, target, hp);
+        await this.checkConcentrationAfterDamage(client, target, finalDamage);
       }
       const nextCombatants = combat.combatants.map((c: Record<string, any>) => c.id === actor.id ? { ...c, actionUsed: true } : c);
-      const event = { id: crypto.randomUUID(), kind: 'attack', actorId: token.id, targetId, weapon, hit, critical, attackTotal: attack.total, natural, damage, targetHp: hp, ts: Date.now() };
+      const event = { id: crypto.randomUUID(), kind: 'attack', actorId: token.id, targetId, weapon, hit, critical, attackTotal: attack.total, natural, advantage: mode, damage, finalDamage, damageType: chosen.damageType, targetHp: hp, ts: Date.now() };
       await this.writeCombatState({ ...combat, combatants: nextCombatants, events: [...(combat.events ?? []).slice(-49), event], log: [...(combat.log ?? []), { id: event.id, text: `${token.name} ${hit ? 'hits' : 'misses'} ${target.name}${hit ? ` for ${damage} damage` : ''}.`, ts: event.ts }].slice(-100) }, client.userId);
     } catch (e) { this.sendTo(client.ws, { type: 'error', payload: { message: e instanceof Error ? e.message : 'Attack failed' } }); }
   }
