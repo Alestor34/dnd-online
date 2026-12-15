@@ -41,6 +41,8 @@ export interface CharacterInput {
   speed: number;
   skills: { key: string; proficient: boolean }[];
   saving_throws?: string[];
+  spells: unknown[];
+  equipment: unknown[];
   biography: string;
   portrait_url?: string | null;
 }
@@ -59,6 +61,8 @@ export function emptyCharacter(): CharacterInput {
     speed: 30,
     skills: SKILLS.map((s) => ({ key: s.key, proficient: false })),
     saving_throws: [],
+    spells: [],
+    equipment: [],
     biography: '',
   };
 }
