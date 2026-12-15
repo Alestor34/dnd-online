@@ -2,7 +2,7 @@
 
 export interface DiceRollResult {
   expression: string;
-  rolls: { die: number; sides: number; value: number }[];
+  rolls: { die: number; sides: number; value: number; kept?: boolean }[];
   modifier: number;
   total: number;
   rollerId: string;
@@ -31,6 +31,7 @@ export interface Character {
   biography: string;
   history: unknown[];
   is_private: boolean;
+  saving_throws?: string[];
 }
 
 export interface Campaign {

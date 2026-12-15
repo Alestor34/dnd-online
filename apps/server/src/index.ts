@@ -71,9 +71,24 @@ export default {
       if (!rl.ok) return json({ error: 'Rate limit exceeded' }, 429, env);
 
       try {
-        const body = (await request.json()) as { expression?: string; rollerId?: string; rollerName?: string };
-        if (!body.expression) return json({ error: 'expression is required' }, 400, env);
-        const result = rollDice(String(body.expression), String(body.rollerId ?? 'anon'), String(body.rollerName ?? 'Anonymous'));
+        const auth = request.headers.get('Authorization') ?? '';
+        const token = auth.replace(/^Bearer\s+/i, '');
+        if (!token) return json({ error: 'Authentication required' }, 401, env);
+        const authRes = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
+          headers: { Authorization: `Bearer ${token}`, apikey: env.SUPABASE_SERVICE_ROLE_KEY },
+        });
+        if (!authRes.ok) return json({ error: 'Invalid session' }, 401, env);
+        const user = await authRes.json() as { id: string; email?: string; user_metadata?: { display_name?: string } };
+        const body = (await request.json()) as { expression?: string; campaignId?: string };
+        if (!body.expression || !body.campaignId) return json({ error: 'expression and campaignId are required' }, 400, env);
+        const memberRes = await fetch(`${env.SUPABASE_URL}/rest/v1/campaign_members?campaign_id=eq.${encodeURIComponent(body.campaignId)}&user_id=eq.${encodeURIComponent(user.id)}&select=user_id&limit=1`, {
+          headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` },
+        });
+        if (!memberRes.ok) return json({ error: 'Could not verify campaign membership' }, 503, env);
+        const members = await memberRes.json() as { user_id: string }[];
+        if (!members.length) return json({ error: 'Not a campaign member' }, 403, env);
+        const name = user.user_metadata?.display_name || user.email?.split('@')[0] || 'Adventurer';
+        const result = rollDice(String(body.expression), user.id, name);
         return json(result, 200, env);
       } catch (e) {
         return json({ error: e instanceof Error ? e.message : 'Roll failed' }, 400, env);

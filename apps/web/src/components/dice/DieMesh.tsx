@@ -79,6 +79,7 @@ export default function DieMesh({ sides, labels, target, origin, skin, onSettled
     alignStart: 0,
     fromQ: new THREE.Quaternion(),
     toQ: new THREE.Quaternion(),
+    fromPos: new THREE.Vector3(),
     pos: new THREE.Vector3(),
     hop: 0,
   });
@@ -121,9 +122,14 @@ export default function DieMesh({ sides, labels, target, origin, skin, onSettled
       s.fromQ.set(rot.x, rot.y, rot.z, rot.w);
       s.toQ.copy(t.qYaw).multiply(t.q1);
       const tr = rb.translation();
-      s.pos.set(tr.x, tr.y, tr.z);
-      // Hop height scales with how far the die has to tip over.
-      s.hop = Math.min(0.3, s.fromQ.angleTo(s.toQ) * 0.1);
+      s.fromPos.set(tr.x, tr.y, tr.z);
+      // Rest the actual target face on the felt. Keeping the old center height
+      // made different faces float or sink because each face has a different
+      // distance from the die's center of mass.
+      const supportHeight = face.center.dot(face.normal);
+      s.pos.set(tr.x, Math.max(0.02, supportHeight + 0.02), tr.z);
+      // A restrained hop accompanies both the rotation and vertical correction.
+      s.hop = Math.min(0.28, Math.max(0.06, s.fromQ.angleTo(s.toQ) * 0.08));
       s.alignStart = performance.now();
       s.phase = 'align';
       rb.setLinvel({ x: 0, y: 0, z: 0 }, false);
@@ -136,7 +142,7 @@ export default function DieMesh({ sides, labels, target, origin, skin, onSettled
     const k = Math.min(1, (performance.now() - s.alignStart) / ALIGN_MS);
     const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; // easeInOutCubic
     t.q.slerpQuaternions(s.fromQ, s.toQ, e);
-    t.x.copy(s.pos);
+    t.x.lerpVectors(s.fromPos, s.pos, e);
     t.x.y += s.hop * Math.sin(Math.PI * k);
     rb.setTranslation(t.x, false);
     rb.setRotation(t.q, false);

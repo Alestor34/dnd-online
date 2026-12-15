@@ -4,10 +4,12 @@ import { STAT_KEYS, statLabel } from '../lib/types';
 import { derived, updateCharacter } from '../lib/characters';
 import { supabase } from '../lib/supabase';
 import CharacterModel from './CharacterModel';
+import { useRoom } from '../lib/roomStore';
 
 interface Props {
   character: Character;
   isOwner: boolean;
+  canRoll?: boolean;
   onSaved: (c: Character) => void;
   onClose: () => void;
 }
@@ -16,7 +18,8 @@ interface Props {
  * Editable character sheet with debounced autosave (800ms after last edit).
  * Owners edit everything; non-owners get a read-only view.
  */
-export default function CharacterSheet({ character, isOwner, onSaved, onClose }: Props) {
+export default function CharacterSheet({ character, isOwner, canRoll = isOwner, onSaved, onClose }: Props) {
+  const sendCharacterCheck = useRoom((s) => s.sendCharacterCheck);
   const [draft, setDraft] = useState<Character>(character);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [hpDelta, setHpDelta] = useState('');
@@ -144,6 +147,7 @@ export default function CharacterSheet({ character, isOwner, onSaved, onClose }:
               () => patch({ stats: { ...draft.stats, [k]: Math.max(1, draft.stats[k] - 1) } }),
               () => patch({ stats: { ...draft.stats, [k]: Math.min(20, draft.stats[k] + 1) } }),
             )}
+            {canRoll && <button className="mt-1 text-[10px] text-gold hover:text-gold-bright" onClick={() => sendCharacterCheck(draft.id, undefined, k, 'normal', 'ability')}>Check</button>}
           </div>
         ))}
       </div>
@@ -212,6 +216,23 @@ export default function CharacterSheet({ character, isOwner, onSaved, onClose }:
         </div>
       </div>
 
+      {/* Saving throws */}
+      <div className="mb-4">
+        <h3 className="font-display text-gold text-sm mb-2">Saving Throws</h3>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {STAT_KEYS.map((k) => {
+            const proficient = Array.isArray(draft.saving_throws) && draft.saving_throws.includes(k);
+            return (
+              <div key={k} className="panel-inset px-2 py-1.5 flex items-center justify-between gap-2 text-xs">
+                <span className="text-parchment-dim flex items-center gap-1">{isOwner && <input type="checkbox" checked={proficient} onChange={(e) => patch({ saving_throws: e.target.checked ? [...(draft.saving_throws ?? []), k] : (draft.saving_throws ?? []).filter((s) => s !== k) })} className="accent-[#c9a227]" />} {statLabel(k)} {proficient ? '★' : ''}</span>
+                {canRoll && <button className="text-gold hover:text-gold-bright" onClick={() => sendCharacterCheck(draft.id, undefined, k, 'normal', 'save')}>Roll</button>}
+              </div>
+            );
+          })}
+        </div>
+        <p className="text-[10px] text-parchment-dim/60 mt-1">★ indicates proficiency configured in the character data.</p>
+      </div>
+
       {/* Skills */}
       <div className="mb-4">
         <h3 className="font-display text-gold text-sm mb-2">Skills <span className="text-parchment-dim/60 text-xs font-body">(+{d.proficiency} when proficient)</span></h3>
@@ -226,7 +247,10 @@ export default function CharacterSheet({ character, isOwner, onSaved, onClose }:
                 )}
                 <span className={s.proficient ? 'text-parchment' : 'text-parchment-dim'}>{s.label}</span>
               </span>
-              <span className={s.proficient ? 'text-gold-bright font-display' : 'text-parchment-dim'}>{s.bonus >= 0 ? '+' : ''}{s.bonus}</span>
+              <span className="flex items-center gap-2">
+                <span className={s.proficient ? 'text-gold-bright font-display' : 'text-parchment-dim'}>{s.bonus >= 0 ? '+' : ''}{s.bonus}</span>
+                {canRoll && <button className="text-[10px] text-gold hover:text-gold-bright" onClick={() => sendCharacterCheck(draft.id, s.key)}>Roll</button>}
+              </span>
             </label>
           ))}
         </div>

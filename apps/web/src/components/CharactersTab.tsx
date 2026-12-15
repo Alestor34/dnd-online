@@ -57,6 +57,7 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
       <CharacterSheet
         character={viewing}
         isOwner={isOwner}
+        canRoll={isOwner || isGM}
         onSaved={handleSaved}
         onClose={() => setViewing(null)}
       />
@@ -107,8 +108,8 @@ export default function CharactersTab({ campaignId, userId, isGM }: Props) {
                   <button
                     className="text-[10px] text-parchment-dim hover:text-gold"
                     onClick={async () => {
-                      const { updateCharacter } = await import('../lib/characters');
-                      await updateCharacter(c.id, { is_private: !c.is_private });
+                      const { error } = await (await import('../lib/supabase')).supabase.rpc('gm_set_character_private', { p_character_id: c.id, p_is_private: !c.is_private });
+                      if (error) throw error;
                       reload();
                     }}
                   >

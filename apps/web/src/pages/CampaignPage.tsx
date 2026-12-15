@@ -8,6 +8,8 @@ import CharactersTab from '../components/CharactersTab';
 import GMPanel from '../components/GMPanel';
 import VoiceBar from '../components/VoiceBar';
 import RollOverlay from '../components/dice/RollOverlay';
+import TabletopTab from '../components/TabletopTab';
+import RulesTab from '../components/RulesTab';
 import { getVoiceManager } from '../lib/voice';
 
 export default function CampaignPage() {
@@ -18,7 +20,7 @@ export default function CampaignPage() {
   const [invites, setInvites] = useState<Invitation[]>([]);
   const [isGM, setIsGM] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  const [tab, setTab] = useState<'chat' | 'characters' | 'gm'>('chat');
+  const [tab, setTab] = useState<'chat' | 'characters' | 'tabletop' | 'rules' | 'gm'>('chat');
 
   const campaignId = id!;
 
@@ -65,22 +67,22 @@ export default function CampaignPage() {
 
   return (
     <div className="h-full flex flex-col">
-      <header className="flex items-center justify-between px-4 py-3 border-b border-gold/20 bg-wood/80 backdrop-blur">
-        <div className="flex items-center gap-4">
-          <Link to="/dashboard" className="btn-ghost text-xs px-3 py-1">← Dashboard</Link>
-          <h1 className="font-display text-gold text-lg">Campaign</h1>
+      <header className="flex items-center justify-between gap-3 px-3 sm:px-4 py-3 border-b border-gold/20 bg-wood/90 backdrop-blur shrink-0">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+          <Link to="/dashboard" className="btn-ghost text-xs px-2 sm:px-3 py-1 shrink-0">← <span className="hidden sm:inline">Dashboard</span></Link>
+          <h1 className="font-display text-gold text-base sm:text-lg truncate">Campaign</h1>
           <span className={`text-xs px-2 py-0.5 rounded-full border ${conn === 'online' ? 'border-green-600/50 text-green-400' : conn === 'connecting' ? 'border-ember/50 text-ember animate-pulse' : 'border-burgundy-bright/50 text-burgundy-bright'}`}>
             {conn === 'online' ? '● Connected' : conn === 'connecting' ? '◌ Connecting…' : '○ Offline — reconnecting'}
           </span>
         </div>
-        <div className="text-sm text-parchment-dim font-fell italic">
+        <div className="hidden sm:block text-sm text-parchment-dim font-fell italic shrink-0">
           {onlineIds.size} here now · {messages.length} messages
         </div>
       </header>
 
-      <div className="flex-1 flex min-h-0">
+      <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Sidebar: members + GM invite management */}
-        <aside className="w-64 shrink-0 border-r border-gold/15 bg-wood/50 p-4 overflow-y-auto hidden md:block">
+        <aside className="w-56 lg:w-64 shrink-0 border-r border-gold/15 bg-wood/50 p-4 overflow-y-auto hidden lg:block">
           <h2 className="font-display text-gold text-sm mb-3">Party</h2>
           <ul className="space-y-2">
             {members.map((m) => (
@@ -116,27 +118,43 @@ export default function CampaignPage() {
           )}
         </aside>
 
-        {/* Main: tabbed workspace (tabletop view arrives in Phase 7) */}
+        {/* Main: guided campaign workspace */}
         <main className="flex-1 min-w-0 flex flex-col">
           {myUserId && <VoiceBar myId={myUserId} myName={myName} />}
-          <div className="flex border-b border-gold/20 bg-wood/60">
-            {(['chat', 'characters', ...(isGM ? (['gm'] as const) : ([] as const))] as const).map((t) => (
+          <div className="flex border-b border-gold/20 bg-wood/60 shrink-0 overflow-x-auto">
+            {(['chat', 'characters', 'tabletop', 'rules', ...(isGM ? (['gm'] as const) : ([] as const))] as const).map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
-                className={`px-4 py-2 text-sm font-display transition-colors ${tab === t ? (t === 'gm' ? 'text-ember border-b-2 border-ember' : 'text-gold border-b-2 border-gold') : 'text-parchment-dim hover:text-parchment'}`}
+                className={`px-3 sm:px-4 py-3 text-xs sm:text-sm whitespace-nowrap font-display transition-colors ${tab === t ? (t === 'gm' ? 'text-ember border-b-2 border-ember' : 'text-gold border-b-2 border-gold') : 'text-parchment-dim hover:text-parchment'}`}
               >
-                {t === 'chat' ? '💬 Chat' : t === 'characters' ? '📜 Characters' : '🛡️ DM Panel'}
+                {t === 'chat' ? '💬 Chat' : t === 'characters' ? '📜 Characters' : t === 'tabletop' ? '🗺 Tabletop' : t === 'rules' ? '📖 Rules' : '🛡️ DM Panel'}
               </button>
             ))}
           </div>
+          <div className="lg:hidden flex items-center justify-between gap-2 px-3 py-2 bg-wood/35 border-b border-gold/10 text-[11px] text-parchment-dim">
+            <span>Party: {members.length}</span>
+            <span>{onlineIds.size} online</span>
+            <span>{isGM ? 'Game Master' : 'Player'}</span>
+          </div>
           <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
-            {tab === 'chat' ? <ChatPanel /> : tab === 'gm' && isGM && session ? (
+            {tab === 'chat' ? <ChatPanel /> : tab === 'tabletop' && session ? (
+              <TabletopTab campaignId={campaignId} userId={session.user.id} isGM={isGM} />
+            ) : tab === 'rules' ? (
+              <RulesTab />
+            ) : tab === 'gm' && isGM && session ? (
               <GMPanel campaignId={campaignId} userId={session.user.id} playerName={myName || 'DM'} />
             ) : session ? (
               <CharactersTab campaignId={campaignId} userId={session.user.id} isGM={isGM} />
             ) : null}
           </div>
+          <nav className="lg:hidden grid grid-cols-5 border-t border-gold/20 bg-wood/95 shrink-0">
+            {(['chat', 'characters', 'tabletop', 'rules', ...(isGM ? (['gm'] as const) : ([] as const))] as const).map((t) => (
+              <button key={t} onClick={() => setTab(t)} className={`py-3 text-xs font-display ${tab === t ? 'text-gold bg-gold/10' : 'text-parchment-dim'}`}>
+                {t === 'chat' ? '💬 Chat' : t === 'characters' ? '📜 Characters' : t === 'tabletop' ? '🗺 Table' : t === 'rules' ? '📖 Rules' : '🛡 DM'}
+              </button>
+            ))}
+          </nav>
         </main>
       </div>
 

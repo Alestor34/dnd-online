@@ -31,9 +31,9 @@ function buildDice(result: DiceRollResult): TrayDie[] | null {
     ];
     if (r.sides === 100) {
       // percentile pair: tens die + units die
-      dice.push({ key: `d${i}t`, sides: 10, labels: D10_TENS, target: Math.floor(r.value / 10) * 10, origin });
+      dice.push({ key: `d${i}t`, sides: 10, labels: D10_TENS, target: r.value === 100 ? 0 : Math.floor(r.value / 10) * 10, origin });
       dice.push({
-        key: `d${i}u`, sides: 10, labels: D10_UNITS, target: r.value % 10,
+        key: `d${i}u`, sides: 10, labels: D10_UNITS, target: r.value === 100 ? 0 : r.value % 10,
         origin: [origin[0] + 1, origin[1] + 0.3, origin[2] + 0.5],
       });
     } else {
@@ -73,8 +73,9 @@ export default function RollOverlay() {
   const result = liveRoll.result;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex flex-col" onClick={dismissLiveRoll}>
-      <div className="flex items-center justify-between px-6 py-4" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5" onClick={dismissLiveRoll}>
+      <section className="w-full max-w-6xl h-[min(92dvh,900px)] flex flex-col overflow-hidden rounded-xl border border-gold/30 bg-ink shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-gold/15">
         <div>
           <div className="font-display text-gold text-lg">{result.expression}</div>
           <div className="text-xs text-parchment-dim font-fell italic">{result.rollerName} rolls the dice</div>
@@ -93,11 +94,11 @@ export default function RollOverlay() {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0" onClick={(e) => e.stopPropagation()}>
+      <div className="flex-1 min-h-0">
         <DiceTray key={liveRoll.id} dice={dice} skin={skin} onSettled={() => setSettledCount((n) => n + 1)} />
       </div>
 
-      <div className="px-6 py-4 flex items-center justify-center gap-3 flex-wrap" onClick={(e) => e.stopPropagation()}>
+      <div className="px-3 sm:px-6 py-3 border-t border-gold/15 flex items-center justify-center gap-3 flex-wrap">
         {allSettled ? (
           <>
             {result.rolls.map((r, i) => (
@@ -114,6 +115,7 @@ export default function RollOverlay() {
           <span className="text-xs text-parchment-dim animate-pulse font-fell italic">the dice are falling…</span>
         )}
       </div>
+      </section>
     </div>
   );
 }

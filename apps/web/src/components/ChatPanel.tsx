@@ -17,7 +17,7 @@ function RollDisplay({ roll }: { roll: DiceRollResult }) {
           <div className="font-fell italic">{roll.expression}</div>
           <div>
             {roll.rolls.map((r) => (
-              <span key={r.die} className={`mr-1 ${r.value === 0 ? 'line-through opacity-40' : r.value === 20 ? 'text-gold-bright' : r.value === 1 ? 'text-burgundy-bright' : ''}`}>
+              <span key={r.die} className={`mr-1 ${r.kept === false ? 'line-through opacity-40' : r.value === 20 ? 'text-gold-bright' : r.value === 1 ? 'text-burgundy-bright' : ''}`}>
                 d{r.sides}:{r.value}
               </span>
             ))}
@@ -43,9 +43,10 @@ export default function ChatPanel() {
   const [modifier, setModifier] = useState(0);
   const [mode, setMode] = useState<RollMode>('normal');
   const [custom, setCustom] = useState('');
+  const [showGuide, setShowGuide] = useState(() => localStorage.getItem('dnd-chat-guide-dismissed') !== '1');
 
   function rollQuick(sides: number) {
-    if (mode !== 'normal') { sendAbility(mode, modifier); return; } // ability checks are d20-only
+    if (sides === 20 && mode !== 'normal') { sendAbility(mode, modifier); return; } // advantage/disadvantage only applies to d20 checks
     const mod = modifier > 0 ? `+${modifier}` : modifier < 0 ? `${modifier}` : '';
     sendRoll(`${count}d${sides}${mod}`);
   }
@@ -53,7 +54,6 @@ export default function ChatPanel() {
   function rollCustom() {
     const expr = custom.trim();
     if (!expr) return;
-    if (mode !== 'normal') { sendAbility(mode, modifier); setCustom(''); return; }
     sendRoll(expr); // server validates the expression; bad ones come back as an error
     setCustom('');
   }
@@ -73,6 +73,19 @@ export default function ChatPanel() {
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
+      {showGuide && (
+        <section className="mx-3 mt-3 panel-inset p-3 fade-in-up">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-gold text-xs">Your first turn</h3>
+            <button className="text-[10px] text-parchment-dim hover:text-gold" onClick={() => { setShowGuide(false); localStorage.setItem('dnd-chat-guide-dismissed', '1'); }}>Got it ✕</button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3 mt-2 text-xs">
+            <div><span className="text-ember font-semibold">1. Character</span><p className="text-parchment-dim mt-0.5">Open Characters and create or select your adventurer.</p></div>
+            <div><span className="text-ember font-semibold">2. Roll</span><p className="text-parchment-dim mt-0.5">Use the dice below. For checks, choose d20 and add your modifier.</p></div>
+            <div><span className="text-ember font-semibold">3. Play</span><p className="text-parchment-dim mt-0.5">Describe your action in chat; the Game Master guides the scene.</p></div>
+          </div>
+        </section>
+      )}
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
         {messages.length === 0 && (
           <p className="text-parchment-dim/50 font-fell italic text-center mt-10">The table is quiet… for now.</p>
@@ -93,7 +106,7 @@ export default function ChatPanel() {
           const mine = m.from === myUserId;
           return (
             <div key={m.id} className={`text-sm ${mine ? 'text-right' : ''}`}>
-              <div className="flex flex-col gap-0.5 ${mine ? 'items-end' : 'items-start'}">
+              <div className={`flex flex-col gap-0.5 ${mine ? 'items-end' : 'items-start'}`}>
                 <span className="text-[10px] text-parchment-dim/70">
                   {m.fromName}
                   {m.kind === 'chat.private' && <span className="text-burgundy-bright ml-1">(whisper)</span>}
@@ -184,7 +197,7 @@ export default function ChatPanel() {
 
             {mode !== 'normal' && (
               <p className="text-[10px] text-arcane-bright/80 font-fell italic">
-                {mode === 'advantage' ? '⚜ Advantage' : '⚜ Disadvantage'} mode: every roll is 2d20, the server keeps the {mode === 'advantage' ? 'highest' : 'lowest'} die + your modifier.
+                {mode === 'advantage' ? '⚜ Advantage' : '⚜ Disadvantage'} applies to d20 checks: the server rolls 2d20 and keeps the {mode === 'advantage' ? 'highest' : 'lowest'} + modifier. Other dice and custom formulas roll normally.
               </p>
             )}
           </div>
