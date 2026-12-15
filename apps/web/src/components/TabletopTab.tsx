@@ -30,15 +30,36 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
     ]);
     if (mapRes.error) throw mapRes.error;
     if (tokenRes.error) throw tokenRes.error;
-    const available = (mapRes.data ?? []) as GameMap[];
+    let available = (mapRes.data ?? []) as GameMap[];
+    // Give a GM a usable board the first time they open the tabletop.
+    if (available.length === 0 && isGM) {
+      const { data: created, error: createError } = await supabase.from('maps').insert({
+        campaign_id: campaignId, name: 'Battle Map', image_path: '', is_active: true,
+        created_by: userId, cells_wide: 24, cells_high: 16, grid_size: 5,
+      }).select('*').single();
+      if (createError) throw createError;
+      available = [created as GameMap];
+    }
     setMaps(available);
     const active = available.find((m) => m.is_active) ?? available[0] ?? null;
     setMap(active);
     setTokens((tokenRes.data ?? []) as GameToken[]);
     setCharacters(charList);
-  }, [campaignId]);
+  }, [campaignId, isGM, userId]);
 
   useEffect(() => { refresh().catch((e) => setError(e.message ?? 'Could not load tabletop')); }, [refresh]);
+
+  useEffect(() => {
+    const channel = supabase.channel(`tabletop-${campaignId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tokens', filter: `campaign_id=eq.${campaignId}` }, () => {
+        refresh().catch((e) => setError(e instanceof Error ? e.message : 'Could not refresh tokens'));
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'maps', filter: `campaign_id=eq.${campaignId}` }, () => {
+        refresh().catch((e) => setError(e instanceof Error ? e.message : 'Could not refresh maps'));
+      })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [campaignId, refresh]);
 
   useEffect(() => {
     if (!tokenEvent?.tokenId) return;
@@ -55,7 +76,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
       if (offError) throw offError;
       const { error: insertError } = await supabase.from('maps').insert({
         campaign_id: campaignId, name: 'Battle Map', image_path: '', is_active: true,
-        created_by: userId, cells_wide: 30, cells_high: 20, grid_size: 5,
+        created_by: userId, cells_wide: 24, cells_high: 16, grid_size: 5,
       });
       if (insertError) throw insertError;
       await refresh();
@@ -110,7 +131,7 @@ export default function TabletopTab({ campaignId, userId, isGM }: { campaignId: 
           <h2 className="font-display text-gold text-lg">The Tabletop</h2>
           <p className="text-xs text-parchment-dim">Select one of your tokens, then choose a square to move it.</p>
         </div>
-        {isGM && <button className="btn-gold text-xs px-3 py-1.5" onClick={createBlankMap} disabled={busy}>+ Blank map</button>}
+        <div className="flex items-center gap-2">{map && <button className="btn-ghost text-xs px-3 py-1.5" onClick={() => refresh().catch((e) => setError(e.message ?? 'Refresh failed'))} disabled={busy}>↻ Refresh</button>}{isGM && <button className="btn-gold text-xs px-3 py-1.5" onClick={createBlankMap} disabled={busy}>+ New map</button>}</div>
       </div>
       {error && <p className="text-xs text-burgundy-bright">{error}</p>}
       {isGM && maps.length > 1 && (
