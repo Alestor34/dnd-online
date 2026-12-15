@@ -382,7 +382,6 @@ export class CampaignRoom {
       conditions = rows[0]?.conditions ?? [];
     }
     if (!canTakeActions(conditions)) throw new Error('This creature cannot take actions while incapacitated');
-    if (actor.actionUsed) throw new Error('Your action has already been used this turn');
     return { combat, actor, token, conditions };
   }
 
@@ -431,6 +430,7 @@ export class CampaignRoom {
   private async handleCombatAttack(client: Client, payload: { targetId?: string; weapon?: string }) {
     try {
       const { combat, actor, token, conditions } = await this.getActingCombatant(client);
+      if (actor.actionUsed) throw new Error('Your Action has already been used this turn');
       const targetId = String(payload?.targetId ?? '');
       if (!/^[0-9a-f-]{36}$/i.test(targetId) || targetId === token.id) throw new Error('Choose a valid target');
       const targets = await this.supabaseRows<{ id: string; map_id: string; character_id: string | null; kind: string; name: string; x: number; y: number; data: Record<string, unknown> }>('tokens', `id=eq.${encodeURIComponent(targetId)}&campaign_id=eq.${encodeURIComponent(client.campaignId)}&select=id,map_id,character_id,kind,name,x,y,data&limit=1`);
@@ -506,6 +506,7 @@ export class CampaignRoom {
       const cantrip = CANTRIPS[spellName];
       const spell = COMBAT_SPELLS[spellName];
       if (!cantrip && !spell) throw new Error('Choose a supported spell from your character sheet');
+      if (spell?.name === 'Shield of Faith' ? actor.bonusActionUsed : actor.actionUsed) throw new Error(spell?.name === 'Shield of Faith' ? 'Your Bonus Action has already been used this turn' : 'Your Action has already been used this turn');
       const chars = await this.supabaseRows<{
         owner_id: string; level: number; stats: Record<string, number>; spells: unknown[]; cls: string;
         spell_slots: Array<{ level: number; max: number; used: number }>; concentration: { spell?: string; acBonus?: number; targetId?: string } | null;
